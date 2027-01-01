@@ -192,7 +192,7 @@ async function giveFile(file) {        // the phone's share window, else a downl
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') return false; }
   }
-  if (!shared) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  if (!shared) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   return true;
 }
 async function backup() {
@@ -392,7 +392,13 @@ function home() {
 const place = s => [...packs.keys()].sort().indexOf(s);       // neighbours get different pictures
 const covers = () => artKeys('scene').length > 1 || artKeys('slot:subject:').length > 0;
 const cover = s => { const x = covers() && (slotImg('subject:' + s, 'scene') || ownArt('scene', theme, 'scene', place(s)) || drawn()); return x ? `<span class="cover">${x}</span>` : ''; };
-const subjects = () => (covers() ? '' : banner()) + title('Subjects') + `<div class="list ${covers() ? 'covers' : ''}">${[...packs.keys()].sort().map(s => { const all = allQuestions(packs.get(s)); return row('#/s/' + key(s), s, solved(all), all.length, missedTag(missedIn(all)), s).replace('<span class="badge"', cover(s) + '<span class="badge"'); }).join('')}</div><h2>Add more</h2>${loadBtn('Load card files')}`;
+// topics of all subjects; a hit opens its chapter at that topic
+function foundTopics(text) {
+  const words = plainText(text).split(/\s+/).filter(Boolean), box = document.getElementById('topics'); document.getElementById('all-subjects').hidden = words.length > 0; if (!words.length) return box.innerHTML = '';
+  const hit = [...packs.values()].flatMap(p => p.chapters.flatMap((c, i) => [...byTopic(c)].map(([t, q], j) => ({ p, c, i, j, t, q })))).filter(x => { const name = plainText(`${x.t} ${x.c.name}`); return words.every(w => name.includes(w)); }).sort((a, b) => words.every(w => plainText(b.t).includes(w)) - words.every(w => plainText(a.t).includes(w)));       // the topic itself before its chapter's others
+  box.innerHTML = `<p class="soft" role="status">${plural(hit.length, 'topic')}${hit.length > 60 ? ', first 60 shown' : ''}</p>` + (hit.length ? `<div class="list">${hit.slice(0, 60).map(x => row(`#/c/${key(x.p.subject)}/${x.i}/${x.j}`, x.t, solved(x.q), x.q.length, esc(`${x.p.subject} · ${x.c.name}`), x.p.subject)).join('')}</div>` : '<p class="soft">To search inside questions and facts, use <a href="#/find">Search</a>.</p>');
+}
+const subjects = () => (covers() ? '' : banner()) + title('Subjects') + `<input type="search" id="find-topic" placeholder="Find a topic" aria-label="Find a topic" autocomplete="off"><div id="topics"></div><div id="all-subjects"><div class="list ${covers() ? 'covers' : ''}">${[...packs.keys()].sort().map(s => { const all = allQuestions(packs.get(s)); return row('#/s/' + key(s), s, solved(all), all.length, missedTag(missedIn(all)), s).replace('<span class="badge"', cover(s) + '<span class="badge"'); }).join('')}</div><h2>Add more</h2>${loadBtn('Load card files')}</div>`;
 
 function subject(p) {
   const k = key(p.subject);
@@ -407,7 +413,7 @@ function chapter(p, i) {
   const c = p.chapters[i], k = key(p.subject), done = solved(c.q);
   return up('#/s/' + k, p.subject) + title(esc(c.name), `${done} of ${c.q.length} questions solved`) +
     (done < c.q.length ? `<a class="btn go wide" href="#/q/${k}/${i}">${done ? 'Continue' : say('Start solving', 'Start the mission')}</a>` : `<button class="wide" data-do="again">${say('Solve this chapter again', 'Replay this mission')}</button>`) + `<div class="pair"><a class="btn" href="#/reset/${k}/${i}">Reset progress</a><a class="btn" href="#/del/${k}">Delete cards</a></div>${done ? '<p class="soft">Solved by mistake? Tap its ✓ to take it back.</p>' : ''}` +
-    [...byTopic(c)].map(([t, qs]) => `<h2>${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<div class="row q">${on ? `<button class="tick on" data-do="unsolve" data-g="${q[0]}" aria-label="Solved. Mark as not solved">✓</button>` : '<span class="tick" role="img" aria-label="not solved"></span>'}<a href="#/q/${k}/${i}/${q[0]}">${q[1]}</a></div>`; }).join('')}</div>`).join('');
+    [...byTopic(c)].map(([t, qs], j) => `<h2 id="t-${j}">${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<div class="row q">${on ? `<button class="tick on" data-do="unsolve" data-g="${q[0]}" aria-label="Solved. Mark as not solved">✓</button>` : '<span class="tick" role="img" aria-label="not solved"></span>'}<a href="#/q/${k}/${i}/${q[0]}">${q[1]}</a></div>`; }).join('')}</div>`).join('');
 }
 
 const looks = () => `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}" data-palette="${set.palette}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
@@ -497,6 +503,7 @@ function view({ page, s, p, i, g }) {
   if (page === 'widget') return widgetPage();
   if (page === 'del') return partsPage(p);
   if (page === 'reset') return resetPage(p, i);
+  if (page === 'feedback') return feedbackPage();
   if (page === 'pics') return picturesPage();
   if (page === 'pic') return picturePage(s);
   if (!packs.size) return start();
@@ -519,7 +526,7 @@ function render() {
   const page = view(r);
   $app.dataset.page = r.page; $app.innerHTML = page; $app.className = page.includes('class="two"') ? '' : 'solo';
   document.body.className = study ? 'study' : packs.size ? '' : 'empty';
-  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', reset: 'subjects', widget: 'set', sync: 'set', anki: 'set', update: 'set' }[r.page] ?? r.page) : '';
+  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', reset: 'subjects', widget: 'set', sync: 'set', anki: 'set', update: 'set', feedback: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
   showPictures(); heatToday(); afterRender(study); studyExtras(study); showWall(study); soundPage(study);
@@ -544,6 +551,7 @@ window.addEventListener('hashchange', e => {
   if (updated && !study) return location.reload();
   if (r.page === 'q' && r.p?.chapters[r.i]) save('meta', meta, 'last', { subject: r.p.subject, i: +r.i });
   render(); scrollTo(0, study ? 0 : places.get(location.hash) || 0);
+  if (r.page === 'c' && r.g) document.getElementById('t-' + r.g)?.scrollIntoView();
   if (r.page === 'find' && matchMedia('(hover: hover)').matches) document.getElementById('find').focus();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !open && db && !['find', 'new', 'edit', 'set', 'pic', 'sync'].includes(route().page)) render(); });     // counts of a new day
@@ -606,7 +614,7 @@ $app.addEventListener('click', e => {
   if (b.closest('.bar') && Date.now() - shownAt < 300) return;       // a double tap must not answer the card
   ACTIONS[b.dataset.do](b);
 });
-$app.addEventListener('input', e => { if (e.target.id === 'find') { clearTimeout(found.wait); found.wait = setTimeout(() => document.getElementById('found') && found(e.target.value), 150); } });
+$app.addEventListener('input', e => { if (e.target.id === 'find-topic') return foundTopics(e.target.value); if (e.target.id === 'find') { clearTimeout(found.wait); found.wait = setTimeout(() => document.getElementById('found') && found(e.target.value), 150); } });
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !packs.size || document.querySelector('dialog[open]')) return;
   const typing = e.target.matches?.('input:not([type=checkbox]), textarea, select, [contenteditable]'), press = s => { const b = $app.querySelector(s); if (b) { e.preventDefault(); b.click(); } return b; };

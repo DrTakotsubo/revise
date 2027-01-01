@@ -125,3 +125,16 @@ Object.assign(ACTIONS, {
   },
   async fontDrop() { await save('meta', meta, 'font:own'); setFace('theme'); },
 });
+
+// ---------- feedback: an issue in the public project, or a file to send by any messenger; nothing leaves the device by itself ----------
+const ISSUES = 'https://github.com/DrTakotsubo/revise/issues/new';
+const feedbackPage = () => up('#/set', 'Settings') + title('Feedback', 'Found a bug, or have an idea? Write it here.') + `<label class="field">What is it?<select id="b-k"><option>Bug</option><option>Idea</option></select></label>
+  <label class="field">What happened, or what should change?<textarea id="b-t" rows="6" maxlength="1500" placeholder="What did you do, what did you see, what did you expect?"></textarea></label>
+  <button class="wide go" data-do="feedback" data-k="share">Send by message or mail</button><button class="wide" data-do="feedback" data-k="github">Post on GitHub</button>
+  <p class="soft"><b>Message:</b> makes a small text file that you send to the person you got Revise from. <b>GitHub:</b> needs a free account, and everyone can read it, so leave out names.</p><p class="soft">Added to your text: version, theme, screen size and browser. No cards and no progress.</p>`;
+ACTIONS.feedback = async b => {
+  const el = id => document.getElementById(id), words = el('b-t').value.trim(), kind = el('b-k').value; if (!words) return toast('Please write a few words first.');
+  const text = `${words}\n\n---\n${native ? 'Android app 1.' + native.version() : 'Web app ' + ((await caches.keys())[0] || '')}, theme ${theme}, ${innerWidth}x${innerHeight}\n${navigator.userAgent}`;
+  if (b.dataset.k === 'share') { if (await giveFile(new File([`${kind}: ${text}`], 'revise-feedback.txt', { type: 'text/plain' })) !== false) toast('Thank you!'); return; }
+  const a = document.createElement('a'); a.href = `${ISSUES}?title=${encodeURIComponent(`${kind}: ${words.split('\n')[0].slice(0, 60)}`)}&body=${encodeURIComponent(text)}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.click();
+};

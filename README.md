@@ -49,6 +49,8 @@ The same guide is in the app under **How it works**.
 - **Solved by mistake:** tap the ✓ in the chapter, or Search > Solved lately.
 - **Start a part again:** a subject, chapter or deck, with undo.
 - **Sounds and music:** built in, or your own files for each moment (MP3, M4A, WAV and FLAC work everywhere).
+- **Find a topic:** the search field on the Subjects page.
+- **Feedback:** Settings > Report a bug or suggest a change, or open an [issue](https://github.com/DrTakotsubo/revise/issues).
 - **Radio:** your own files as stations, to switch between while you study.
 - **Letters:** choose the font of the whole app, or load your own font file.
 - **Statistics:** under Progress.
