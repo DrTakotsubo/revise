@@ -26,18 +26,71 @@ function fromAnki(c, k, seen, today, old) {       // an Anki card as a Revise st
   if (rev) st.due = dayOf(Date.now()) + ((x.due.day ?? today) - today); else { const n = (again ? cfg.resteps : cfg.steps).length; st.step = Math.max(0, n - Math.max(1, x.remainingSteps % 1000)); st.due = x.due.at ? Date.parse(x.due.at) : Date.now() + Math.max(0, x.due.day - today) * 86400000; }
   if (off) st.susp = 1; return st;
 }
+// ---------- new cards, both ways ----------
+// Wrong MCQs made on the laptop (tag mcq_mistake) come here as own cards 'ownq<note>'; cards written in Revise go to the decks "My Cards" in Anki (tag revise_own::<id>).
+// A.notes = {id: [note, text there, text here]} after the last exchange, so a change or a deletion on one side is recognised. Nothing is erased: deleted here = suspended there with the tag revise_deleted, deleted there = under "Deleted" here.
+const shortHash = t => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const ch of t) { const c = ch.codePointAt(0); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+const mineSig = m => shortHash(JSON.stringify([m.f, m.b, m.s])), HOMES = { f: '2 Fact Cards', q: '1 Section Questions', p: '3 Image Quiz', l: '4 Lookalikes' };
+async function textFromAnki(html, A) {       // pictures are fetched once and made smaller
+  const t = document.createElement('template'); t.innerHTML = html;
+  for (const img of t.content.querySelectorAll('img')) {
+    const file = img.getAttribute('src') || '', own = /^revise-(\w+)\.webp$/.exec(file), n = 'mine/' + (own ? own[1] : 'a' + shortHash(file)); if (!own) A.pics[n] = file;
+    if (!await req(db.transaction('media').objectStore('media').get(n))) { const b = await anki('retrieveMediaFile', { filename: file }); if (!b) { img.remove(); continue; } try { const [blob, w, h] = await smallPicture(new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))]), 1400); await save('media', new Map(), n, blob); img.width = w; img.height = h; } catch { img.remove(); continue; } }
+    img.removeAttribute('src'); img.dataset.pic = n;
+  }
+  return clean(t.innerHTML);
+}
+async function textToAnki(html, A) {
+  const t = document.createElement('template'); t.innerHTML = html;
+  for (const img of t.content.querySelectorAll('img')) {
+    const n = img.dataset.pic || '', file = A.pics[n] || `revise-${n.slice(5)}.webp`; if (!/^mine\/\w+$/.test(n)) { img.remove(); continue; }
+    if (!A.pics[n]) { const b = await req(db.transaction('media').objectStore('media').get(n)); if (!b) { img.remove(); continue; } await anki('storeMediaFile', { filename: file, data: base64(new Uint8Array(await b.arrayBuffer())) }); }
+    for (const a of [...img.attributes]) img.removeAttribute(a.name); img.setAttribute('src', file);
+  }
+  return t.innerHTML;
+}
+const noteSig = n => shortHash(n.fields.Front.value + '\n' + n.fields.Back.value), noteNow = async id => { const n = (await anki('notesInfo', { notes: [id] }))[0]; return { ...n, sig: noteSig(n) }; };
+async function ankiTexts(A) {       // -> {ids: Map(id -> Anki card), added: Set(new in Anki), n: how many cards changed}
+  A.notes ||= {}; A.pics ||= {}; const there = new Map(), out = { ids: new Map(), added: new Set(), n: 0 }, drop = [], found = await anki('findNotes', { query: `"deck:${TOP}" (tag:mcq_mistake or tag:revise_own::*)` });
+  for (let i = 0; i < found.length; i += 100) for (const n of await anki('notesInfo', { notes: found.slice(i, i + 100) })) if (n.cards?.length && n.fields?.Front && n.fields.Back) { const own = n.tags.map(t => /^revise_own::(\w+)$/i.exec(t)?.[1]).find(Boolean); there.set(own || 'ownq' + n.noteId, { ...n, sig: noteSig(n), off: n.tags.includes('revise_deleted') }); }
+  const here = [...mine.keys()].filter(g => g.startsWith('own')), decks = new Set(here.length ? await anki('deckNames') : []);
+  for (const g of new Set([...there.keys(), ...here, ...Object.keys(A.notes)])) {
+    const N = there.get(g), M = mine.get(g), K = A.notes[g], hidden = !M || gone.has(g); if (N) out.ids.set(g, N.cards[0]);
+    if (N && hidden) {
+      if (N.off) { A.notes[g] = [N.noteId, N.sig, M ? mineSig(M) : '']; continue; }
+      if (K) { await anki('addTags', { notes: [N.noteId], tags: 'revise_deleted' }); await anki('suspend', { cards: N.cards }); out.n++; continue; }
+      if (M) { await anki('addTags', { notes: [N.noteId], tags: 'revise_deleted' }); await anki('suspend', { cards: N.cards }); continue; }
+      const tag = n => n.tags.find(t => t.includes('::') && !/^revise_/.test(t))?.split('::')[0].replaceAll('_', ' '), s = tag(N), deck = (await anki('getDecks', { cards: N.cards })), k = Object.keys(HOMES).find(k => Object.keys(deck)[0]?.startsWith(`${TOP}::${HOMES[k]}`)) || 'f';
+      const m = { f: await textFromAnki(N.fields.Front.value, A), b: await textFromAnki(N.fields.Back.value, A), s: s && s !== 'Unsorted' ? s : 'My cards', h: 1, k: isMistake(g) ? 'f' : k }; await save('mine', mine, g, m); A.notes[g] = [N.noteId, N.sig, mineSig(m)]; out.n++;
+    } else if (N) {
+      if (N.off) { await anki('removeTags', { notes: [N.noteId], tags: 'revise_deleted' }); if (A.snap) delete A.snap[g]; out.added.add(g); }
+      const mine_ = mineSig(M); if (!K) { A.notes[g] = [N.noteId, N.sig, mine_]; continue; }
+      if (mine_ !== K[2]) { const fields = { Front: await textToAnki(sideOf(M, 'f'), A), Back: await textToAnki(sideOf(M, 'b'), A) }; await anki('updateNoteFields', { note: { id: N.noteId, fields } }); A.notes[g] = [N.noteId, (await noteNow(N.noteId)).sig, mine_]; out.n++; }
+      else if (N.sig !== K[1]) { const m = { ...M, f: await textFromAnki(N.fields.Front.value, A), b: await textFromAnki(N.fields.Back.value, A), h: 1 }; await save('mine', mine, g, m); A.notes[g] = [N.noteId, N.sig, mineSig(m)]; out.n++; }
+    } else if (M && !hidden) {
+      if (K && K[0]) { drop.push(g); A.notes[g] = [0, '', '']; out.n++; continue; }       // deleted in Anki; restoring it here adds it there again
+      if (!K && isMistake(g)) continue;       // came from another phone, and is no longer in Anki
+      const deck = `${TOP}::${HOMES[M.k || 'f']}::My Cards`; if (!decks.has(deck)) { await anki('createDeck', { deck }); decks.add(deck); const like = await anki('getDeckConfig', { deck: `${TOP}::${HOMES[M.k || 'f']}` }); if (like) await anki('setDeckConfigId', { decks: [deck], configId: like.id }); }
+      const id = await anki('addNote', { note: { deckName: deck, modelName: 'Basic', fields: { Front: await textToAnki(sideOf(M, 'f'), A), Back: await textToAnki(sideOf(M, 'b'), A) }, tags: ['revise_own::' + g, M.s.replace(/[^\p{L}\p{N}_&-]+/gu, '_') + '::My_cards'], options: { allowDuplicate: true } } }), n = await noteNow(id);
+      A.notes[g] = [id, n.sig, mineSig(M)]; await save('meta', meta, 'anki', A); out.ids.set(g, n.cards[0]); out.added.add(g); if (A.snap) delete A.snap[g]; out.n++;
+      const s = states.get(g); if (s?.step === -1) await anki('setDueDate', { cards: [n.cards[0]], days: String(Math.max(0, s.due - dayOf(Date.now()))) });
+    } else if (!M && K) delete A.notes[g];
+  }
+  if (drop.length) await setGone([...gone, ...drop]); if (out.n) allCards(); await save('meta', meta, 'anki', A); return out;
+}
 async function ankiSync(asked = false) {
   const A = meta.get('anki'); if (!native || !A || ankiBusy || !db) return; ankiBusy = true; showAnki('Exchanging with Anki…'); const began = Date.now(); let changed = false;
   try {
     const list = JSON.parse(atob(await anki('retrieveMediaFile', { filename: '_revise-ids.json' }) || 'bnVsbA==')); if (!isObject(list) || list.v !== 1 || !isObject(list.ids) || !isText(list.top) || /["\\]/.test(list.top)) throw Error('The list of cards is missing in Anki.'); TOP = list.top;
     let cloud = true; try { await anki('sync'); } catch (e) { if (!e.message.startsWith('Anki:')) throw e; cloud = false; }       // brings what was done in AnkiDroid
-    const kinds = kindsOf(), idOf = new Map(Object.entries(list.ids).filter(([g]) => kinds.has(g))), guidOf = new Map([...idOf].map(([g, c]) => [c, g])), today = dayOf(Date.now()) - dayOf(list.crt * 1000), find = q => anki('findCards', { query: q }), deck = n => `"deck:${TOP}::${n}"`;
+    const own = await ankiTexts(A); if (own.n) changed = true;
+    const kinds = kindsOf(), idOf = new Map([...Object.entries(list.ids).filter(([g]) => kinds.has(g)), ...[...own.ids].filter(([g]) => mine.has(g) && !gone.has(g))]); idOf.forEach((c, g) => { if (own.ids.has(g)) kinds.set(g, mine.get(g).k || 'f'); }); const guidOf = new Map([...idOf].map(([g, c]) => [c, g])), today = dayOf(Date.now()) - dayOf(list.crt * 1000), find = q => anki('findCards', { query: q }), deck = n => `"deck:${TOP}::${n}"`;
     const [facts, rest, quiz] = [await find(`${deck('2 Fact Cards')} -is:suspended`), await find(`"deck:${TOP}" (-is:new or -flag:0)`), await find(`(${deck('1 Section Questions')} or ${deck('3 Image Quiz')} or ${deck('4 Lookalikes')}) is:suspended is:new`)];
     const now = new Map(); for (const [id, c] of await ankiCards([...new Set([...facts, ...rest])].filter(id => guidOf.has(id)))) now.set(guidOf.get(id), c); quiz.forEach(id => { const g = guidOf.get(id); if (g && !now.has(g)) now.set(g, { solved: true }); });
-    const snap = A.snap || {}, done = new Set(A.seen || []), fresh = log.filter(x => !done.has(x[0]) && idOf.has(x[1])), answers = new Map(); fresh.forEach(x => answers.set(x[1], [...(answers.get(x[1]) || []), x]));
+    const snap = A.snap || {}, done = new Set(A.seen || []); log.forEach(x => { if (own.added.has(x[1])) done.add(x[0]); }); const fresh = log.filter(x => !done.has(x[0]) && idOf.has(x[1])), answers = new Map(); fresh.forEach(x => answers.set(x[1], [...(answers.get(x[1]) || []), x]));
     const push = [], pull = []; for (const g of new Set([...now.keys(), ...states.keys(), ...Object.keys(snap)])) {
       if (!idOf.has(g) || gone.has(g)) continue; const [a0 = '', r0 = ''] = snap[g] || [], c = now.get(g), a = c && !(c.scheduling?.type === 'new' && c.scheduling.queue === 'suspended' && kinds.get(g) === 'f' && !c.flags) ? ankiSig(c) : '', r = reviseSig(states.get(g)), theirs = a !== a0, ours = r !== r0 || answers.has(g);
-      if (ours && (!theirs || answers.has(g) || (states.get(g)?.m || 0) >= (c?.modifiedAt ? Date.parse(c.modifiedAt) : 0))) push.push(g); else if (theirs) pull.push(g);
+      if (ours && (!theirs || answers.has(g) || own.added.has(g) || (states.get(g)?.m || 0) >= (c?.modifiedAt ? Date.parse(c.modifiedAt) : 0))) push.push(g); else if (theirs) pull.push(g);
     }
     // Revise -> Anki
     const on = [], off = [], reset = [], flags = {}, move = { p: [], l: [] }, plan = new Map(), stop = [];
@@ -60,8 +113,8 @@ async function ankiSync(asked = false) {
         for (const r of rows) if (r.ease > 0 && r.type < 3 && !done.has(r.id)) { done.add(r.id); if (r.id < given || !answers.has(g)) { const e = [r.id, g, r.ease, r.type === 1 ? 1 : 0, Math.min(60000, r.time), Math.max(0, r.lastIvl)]; if (!log.some(x => x[0] === r.id)) { log.push(e); put.push(save('log', new Map(), r.id, e)); } } } }
       const a = c ? (c.scheduling.type === 'new' && c.scheduling.queue === 'suspended' ? (k === 'f' ? (c.flags ? ankiSig(c) : '') : c.flags ? ankiSig(c) : 'solved') : k !== 'f' && c.scheduling.type === 'new' && !c.flags && !c.deck.name.startsWith(`${TOP}::2 `) ? '' : ankiSig(c)) : now.get(g)?.solved ? 'solved' : '', r = reviseSig(states.get(g)); if (a || r) next[g] = [a, r]; else delete next[g];
     }
-    log.sort((x, y) => x[0] - y[0]); await Promise.all(put); if (cloud && (push.length || !A.at)) await anki('sync').catch(() => {});
-    Object.assign(A, { snap: next, seen: [...done], at: Date.now(), sent: push.length, got: pull.length }); await save('meta', meta, 'anki', A); showAnki(''); if (asked) toast(`Anki: ${plural(push.length, 'card')} sent, ${plural(pull.length, 'card')} received${cloud ? '' : '. Anki could not sync with your account.'}`);
+    log.sort((x, y) => x[0] - y[0]); await Promise.all(put); if (cloud && (push.length || own.n || !A.at)) await anki('sync').catch(() => {});
+    Object.assign(A, { snap: next, seen: [...done], at: Date.now(), sent: push.length, got: pull.length }); await save('meta', meta, 'anki', A); showAnki(''); if (asked) toast(`Anki: ${plural(push.length, 'card')} sent, ${plural(pull.length, 'card')} received${own.n ? `, ${plural(own.n, 'new or changed card')}` : ''}${cloud ? '' : '. Anki could not sync with your account.'}`);
   } catch (e) { showAnki(e.message); if (asked) toast(e.message); } finally { ankiBusy = false; }
   if (changed && !STUDY.includes(route().page) && !['new', 'edit', 'find', 'set', 'pic', 'del'].includes(route().page)) { const y = scrollY; render(); scrollTo(0, y); }
 }

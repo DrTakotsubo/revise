@@ -175,7 +175,7 @@ async function load(file) {
     for (const [name, map, from] of [['states', states, p.states], ['mine', mine, p.mine || {}]]) { const s = t.objectStore(name); s.clear(); map.clear(); Object.entries(from).forEach(([g, v]) => { s.put(v, g); map.set(g, v); }); }
     const l = t.objectStore('log'); l.clear(); log2.forEach(x => l.put(x, x[0])); await done; log = log2;
     if (p.settings) { set = cleanSettings(p.settings); applySettings(); }
-    await storeOwnPics(p.pics); await setGone(p.gone || []); if (link) await replaced(Object.keys(p.states), old); allCards(); past.length = 0; cur = null; go('#/');
+    await storeOwnPics(p.pics); await setGone(p.gone || []); if (meta.has('anki')) await save('meta', meta, 'anki', { ...meta.get('anki'), notes: {} }); if (link) await replaced(Object.keys(p.states), old); allCards(); past.length = 0; cur = null; go('#/');
   } else alert(`${file.name || 'This'} is not a card file or a backup from this app. It was skipped.`);
 }
 

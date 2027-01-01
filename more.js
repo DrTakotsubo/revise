@@ -70,7 +70,7 @@ function cardInfo(g) {
 }
 
 // ---------- browse: filters on the search page ----------
-const FILTERS = { all: ['Everything'], on: ['In my reviews', s => inReviews(s)], due: ['Due today', s => inReviews(s) && !resting(s, today_()) && s.first !== undefined && (s.step >= 0 || s.due <= today_())], fresh: ['New', s => inReviews(s) && s.first === undefined && !s.susp], flag: ['Flagged', s => s.flag], susp: ['Suspended', s => s.susp], hard: ['Difficult', s => s.lapses >= (set.leech || 8)], mine: ['Mine and edited'], gone: ['Deleted'] };
+const FILTERS = { all: ['Everything'], on: ['In my reviews', s => inReviews(s)], due: ['Due today', s => inReviews(s) && !resting(s, today_()) && s.first !== undefined && (s.step >= 0 || s.due <= today_())], fresh: ['New', s => inReviews(s) && s.first === undefined && !s.susp], flag: ['Flagged', s => s.flag], susp: ['Suspended', s => s.susp], hard: ['Difficult', s => s.lapses >= (set.leech || 8)], mcq: ['My wrong MCQs'], mine: ['Mine and edited'], gone: ['Deleted'] };
 const filterBar = () => `<div class="chips" role="group" aria-label="Show">${Object.entries(FILTERS).map(([k, [n]]) => `<button data-do="filter" data-k="${k}" aria-pressed="${k === filter}">${n}</button>`).join('')}</div>`;
 // selecting several cards on the search page
 let selecting = false, shown = []; const chosen = new Set();
@@ -110,7 +110,7 @@ const withMenu = (g, inner) => `<div class="with">${inner}<button class="plain d
 function filtered(words) {
   const questions = new Map(); if (filter === 'gone') whole.forEach(p => { [...allQuestions(p), ...p.looks, ...allPics(p)].forEach(x => questions.set(x[0], [x[1], x[2], p.subject])); Object.entries(p.facts).forEach(([g, c]) => questions.set(g, [...c, p.subject])); }); if (filter === 'gone') mine.forEach((m, g) => { if (gone.has(g) && g.startsWith('own')) questions.set(g, [sideOf(m, 'f'), sideOf(m, 'b'), m.s]); });
   if (filter === 'flag' || filter === 'mine') packs.forEach(p => p.chapters.forEach((c, i) => c.q.forEach(q => questions.set(q[0], [q[1], q[2], p.subject, `#/q/${key(p.subject)}/${i}/${q[0]}`]))));
-  const list = filter === 'gone' ? [...gone] : filter === 'mine' ? [...mine.keys()] : [...states].filter(([, s]) => FILTERS[filter][1](s)).map(x => x[0]);
+  const list = filter === 'gone' ? [...gone] : filter === 'mine' ? [...mine.keys()] : filter === 'mcq' ? mistakes() : [...states].filter(([, s]) => FILTERS[filter][1](s)).map(x => x[0]);
   const hit = list.map(g => [g, cards.get(g) || questions.get(g)]).filter(([, c]) => c && words.every(w => plainText(strip(c[0] + ' ' + c[1])).includes(w))); shown = hit.map(x => x[0]);
   if (selecting) return `<h2>${plural(hit.length, 'card')}${hit.length > 200 ? ', first 200 shown' : ''}</h2><div class="list">${hit.slice(0, 200).map(([g, c]) => tickRow(g, c[0])).join('')}</div>`;
   const line = (g, inner) => filter === 'gone' ? `<div class="with back-row">${inner}<button data-do="restoreOne" data-g="${g}">Restore</button></div>` : withMenu(g, inner);
@@ -177,7 +177,13 @@ $app.addEventListener('click', e => { const d = e.target.dataset?.day; if (!d) r
 $app.addEventListener('mouseover', e => { const d = e.target.dataset?.day; if (d && !e.target.title) e.target.title = `${longDate(+d)}: ${e.target.dataset.n}${+d > today_() ? ' due' : ''}`; });
 
 // ---------- custom study ----------
+async function smallPicture(file, most) {       // -> [webp, width, height]
+  const bmp = await createImageBitmap(file), z = Math.min(1, most / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * z)); c.height = Math.max(1, Math.round(bmp.height * z)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return [await new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(Error('empty')), 'image/webp', .85)), c.width, c.height];
+}
+const isMistake = g => /^ownq\d+$/.test(g), mistakes = () => [...mine.keys()].filter(g => isMistake(g) && cards.has(g));       // wrong MCQs, made on the laptop
 const PLANS = {
+  mcq: ['Go through my wrong MCQs', 'Cards made from your MCQ screenshots, newest first. Their next date does not change.', '', () => mistakes().filter(g => inReviews(states.get(g)) && !states.get(g).susp).reverse(), false],
   ahead: ['Review ahead', 'Cards that are due in the next days. Useful before a trip.', 'days', d => [...states].filter(([g, s]) => inReviews(s) && cards.has(g) && !resting(s, today_()) && s.step === -1 && s.due > today_() && s.due <= today_() + d).sort((a, b) => a[1].due - b[1].due).map(x => x[0]), true],
   forgot: ['Repeat what I forgot', 'Cards you pressed Again on in the last days. Their next date does not change.', 'days', d => [...new Set(log.filter(x => x[2] === 1 && dayOf(x[0]) > today_() - d).map(x => x[1]))].filter(g => inReviews(states.get(g)) && cards.has(g) && !states.get(g).susp), false],
   flag: ['Go through my flagged cards', 'All flagged cards in your reviews. Their next date does not change.', '', () => [...states].filter(([g, s]) => s.flag && inReviews(s) && cards.has(g)).map(x => x[0]), false],
@@ -332,9 +338,8 @@ Object.assign(ACTIONS, {
     i.addEventListener('change', async () => {
       const f = i.files[0]; i.remove(); if (!f) return;
       try {
-        const bmp = await createImageBitmap(f), z = Math.min(1, 1000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * z)); c.height = Math.max(1, Math.round(bmp.height * z)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        const blob = await new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(Error('empty')), 'image/webp', .85)), n = 'mine/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); await save('media', new Map(), n, blob);
-        const img = document.createElement('img'); img.dataset.pic = n; img.width = c.width; img.height = c.height; img.alt = 'Your picture'; img.src = URL.createObjectURL(blob); at.prepend(img);
+        const [blob, w, h] = await smallPicture(f, 1000), n = 'mine/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); await save('media', new Map(), n, blob);
+        const img = document.createElement('img'); img.dataset.pic = n; img.width = w; img.height = h; img.alt = 'Your picture'; img.src = URL.createObjectURL(blob); at.prepend(img);
       } catch { alert('This picture could not be used. Try a JPG or PNG.'); }
     });
     i.click();
