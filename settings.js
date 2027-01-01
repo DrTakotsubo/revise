@@ -12,6 +12,7 @@ const SETTINGS = {
   font: { p: 'look', t: 'pick', d: 'theme', o: { theme: 'From the theme', plain: 'Plain', serif: 'Serif', round: 'Rounded' }, n: 'Letters on the cards' },
   center: { p: 'look', t: 'on', d: false, n: 'Centre the question' },
   buddy: { p: 'look', t: 'on', d: true, n: 'Show the character' },
+  heat: { p: 'look', t: 'on', d: true, n: 'Show the heatmap on Today' },
   confetti: { p: 'look', t: 'on', d: true, n: 'Confetti when I finish' },
   motion: { p: 'look', t: 'on', d: true, n: 'Movement and animations' },
   newDay: { p: 'reviews', t: 'num', d: 25, min: 0, max: 9999, n: 'New cards a day', h: 'Missed facts that start each day. The rest wait.' },

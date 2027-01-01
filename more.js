@@ -34,13 +34,13 @@ function cardMenu(g) {
   const s = states.get(g), on = inReviews(s), fact = cards.has(g), b = (m, t, n = 0) => `<button class="wide" data-m="${m}" data-g="${g}" data-n="${n}">${t}</button>`;
   sheet(`<p class="soft">${stateText(s)}</p><div class="flags" role="group" aria-label="Flag">${[0, 1, 2, 3, 4].map(n => `<button data-m="flag" data-g="${g}" data-n="${n}" aria-pressed="${(s?.flag || 0) === n}" aria-label="${n ? FLAGS[n] + ' flag' : 'No flag'}"><span class="flag f${n}"></span></button>`).join('')}</div>
     ${on ? b('bury', s.bury === today_() ? 'Show again today' : 'Hide until tomorrow') + b('susp', s.susp ? 'Put back into the reviews' : 'Suspend: stop showing it') + b('plan', 'Choose when it comes back') + b('forget', 'Start over as a new card') : ''}
-    ${fact && !on ? b('add', 'Add to my daily reviews') : ''}${fact ? b('edit', 'Edit this card') : ''}${on ? b('drop', 'Take out of my reviews') : ''}${b('info', 'Card info')}${b('delete', 'Delete this card')}`, 'Card options');
+    ${fact && !on ? b('add', 'Add to my daily reviews') : ''}${b('edit', 'Edit this card')}${on ? b('drop', 'Take out of my reviews') : ''}${b('info', 'Card info')}${b('delete', 'Delete this card')}`, 'Card options');
 }
 async function cardAction(what, g, n) {
   const s = states.get(g), today = today_(), on = inReviews(s); let v;
   if (what === 'info') return cardInfo(g);
   if (what === 'delete') return remove([g]);
-  if (what === 'edit') return cards.has(g) ? go('#/edit/' + g) : toast('Section questions cannot be edited. Edit the single facts under them.');
+  if (what === 'edit') return go('#/edit/' + g);
   if (!on && ['bury', 'susp', 'plan', 'forget', 'drop'].includes(what)) return toast('This card is not in your daily reviews.');
   if (what === 'flag') { v = { ...s, flag: n }; if (!n) delete v.flag; if (!Object.keys(v).length) v = undefined; }
   if (what === 'bury') { v = { ...s, bury: today }; if (s.bury === today) delete v.bury; }
@@ -69,7 +69,7 @@ function cardInfo(g) {
 }
 
 // ---------- browse: filters on the search page ----------
-const FILTERS = { all: ['Everything'], on: ['In my reviews', s => inReviews(s)], due: ['Due today', s => inReviews(s) && !resting(s, today_()) && s.first !== undefined && (s.step >= 0 || s.due <= today_())], fresh: ['New', s => inReviews(s) && s.first === undefined && !s.susp], flag: ['Flagged', s => s.flag], susp: ['Suspended', s => s.susp], hard: ['Difficult', s => s.lapses >= (set.leech || 8)], mine: ['My own cards'], gone: ['Deleted'] };
+const FILTERS = { all: ['Everything'], on: ['In my reviews', s => inReviews(s)], due: ['Due today', s => inReviews(s) && !resting(s, today_()) && s.first !== undefined && (s.step >= 0 || s.due <= today_())], fresh: ['New', s => inReviews(s) && s.first === undefined && !s.susp], flag: ['Flagged', s => s.flag], susp: ['Suspended', s => s.susp], hard: ['Difficult', s => s.lapses >= (set.leech || 8)], mine: ['Mine and edited'], gone: ['Deleted'] };
 const filterBar = () => `<div class="chips" role="group" aria-label="Show">${Object.entries(FILTERS).map(([k, [n]]) => `<button data-do="filter" data-k="${k}" aria-pressed="${k === filter}">${n}</button>`).join('')}</div>`;
 // selecting several cards on the search page
 let selecting = false, shown = []; const chosen = new Set();
@@ -95,15 +95,15 @@ function partsOf(p) {       // [name, ids]: a chapter takes its questions and th
   return { Chapters: p.chapters.map((c, i) => [c.name, [...c.q.map(x => x[0]), ...[...uses].filter(x => x[1] === i && p.facts[x[0]]).map(x => x[0])]]), 'Picture quiz': (p.pics || []).map(c => [c.name, c.q.map(x => x[0])]), Lookalikes: p.looks.length ? [['All lookalikes', p.looks.map(x => x[0])]] : [] };
 }
 function partsPage(p) {
-  if (!p) return settingsPage('data'); const lost = ids(whole.get(p.subject)).filter(g => gone.has(g)).length;
+  if (!p) return settingsPage('data'); const lost = (whole.has(p.subject) ? ids(whole.get(p.subject)) : []).filter(g => gone.has(g)).length;
   return up('#/set/data', 'Cards and backup') + title(`Delete cards: ${esc(p.subject)}`, 'Tick what you do not want. A chapter includes its questions and their facts. You can restore everything later.') +
     Object.entries(partsOf(p)).map(([h, list]) => list.length ? `<h2>${h}</h2><div class="list">${list.map(([n, x], i) => `<label class="pick-card"><input type="checkbox" data-part="${h}:${i}"><span>${esc(n)}<small>${plural(x.length, 'card')}</small></span></label>`).join('')}</div>` : '').join('') +
     `<button class="wide go" data-do="dropParts">Delete the ticked cards</button>${lost ? `<button class="wide" data-do="restoreSubject" data-s="${esc(p.subject)}">Restore ${plural(lost, 'deleted card')} of this subject</button>` : ''}<h2>Only some cards?</h2><p class="soft">Open <b>Search</b>, find them and press <b>Select several</b>. Or press <b>⋯</b> on one card.</p>`;
 }
 const withMenu = (g, inner) => `<div class="with">${inner}<button class="plain dots" data-do="menu" data-g="${g}" aria-label="Card options">⋯</button></div>`;
 function filtered(words) {
-  const questions = new Map(); if (filter === 'gone') whole.forEach(p => { [...allQuestions(p), ...p.looks, ...allPics(p)].forEach(x => questions.set(x[0], [x[1], x[2], p.subject])); Object.entries(p.facts).forEach(([g, c]) => questions.set(g, [...c, p.subject])); }); if (filter === 'gone') mine.forEach((m, g) => { if (gone.has(g) && g.startsWith('own')) questions.set(g, [html(m.f), html(m.b), m.s]); });
-  if (filter === 'flag') packs.forEach(p => p.chapters.forEach((c, i) => c.q.forEach(q => questions.set(q[0], [q[1], q[2], p.subject, `#/q/${key(p.subject)}/${i}/${q[0]}`]))));
+  const questions = new Map(); if (filter === 'gone') whole.forEach(p => { [...allQuestions(p), ...p.looks, ...allPics(p)].forEach(x => questions.set(x[0], [x[1], x[2], p.subject])); Object.entries(p.facts).forEach(([g, c]) => questions.set(g, [...c, p.subject])); }); if (filter === 'gone') mine.forEach((m, g) => { if (gone.has(g) && g.startsWith('own')) questions.set(g, [sideOf(m, 'f'), sideOf(m, 'b'), m.s]); });
+  if (filter === 'flag' || filter === 'mine') packs.forEach(p => p.chapters.forEach((c, i) => c.q.forEach(q => questions.set(q[0], [q[1], q[2], p.subject, `#/q/${key(p.subject)}/${i}/${q[0]}`]))));
   const list = filter === 'gone' ? [...gone] : filter === 'mine' ? [...mine.keys()] : [...states].filter(([, s]) => FILTERS[filter][1](s)).map(x => x[0]);
   const hit = list.map(g => [g, cards.get(g) || questions.get(g)]).filter(([, c]) => c && words.every(w => plainText(strip(c[0] + ' ' + c[1])).includes(w))); shown = hit.map(x => x[0]);
   if (selecting) return `<h2>${plural(hit.length, 'card')}${hit.length > 200 ? ', first 200 shown' : ''}</h2><div class="list">${hit.slice(0, 200).map(([g, c]) => tickRow(g, c[0])).join('')}</div>`;
@@ -112,16 +112,63 @@ function filtered(words) {
 }
 
 // ---------- own cards, and changing a card ----------
-const lines = h => strip(h.replace(/<br\s*\/?>/g, '\u0001')).replace(/ ?\u0001 ?/g, '\n');
-function editor(g) {
-  const c = g && cards.get(g); if (g && !c) return title('This card is not on this device');
-  const own = !g || g.startsWith('own'), m = mine.get(g) || (c ? { f: lines(c[0].replace(/<img[^>]*>(<br>)?/g, '')), b: lines(c[1].split('<br><small>')[0]), s: c[2] } : { f: '', b: '', s: meta.get('newIn') || [...packs.keys()].sort()[0] || 'My cards' });
-  const pic = /<img/.test(c?.[0] + c?.[1]) && !mine.has(g);
-  return up(g ? '#/find' : '#/', g ? 'Search' : 'Today') + title(g ? 'Edit card' : 'Add a card', g ? '' : 'It joins your daily reviews as a new card.') + (pic ? '<p class="note">Cards with a picture cannot be edited.</p>' : `
-    ${own ? `<label class="field">Subject<input type="text" id="e-s" list="subj" maxlength="60" value="${esc(m.s)}"></label><datalist id="subj">${[...new Set([...packs.keys(), ...[...mine.values()].map(x => x.s)])].map(s => `<option value="${esc(s)}">`).join('')}</datalist>` : `<p class="soft">${esc(m.s)}</p>`}
-    <label class="field">Question<textarea id="e-f" rows="3">${esc(m.f)}</textarea></label><label class="field">Answer<textarea id="e-b" rows="5">${esc(m.b)}</textarea></label>
-    <button class="wide go" data-do="saveCard" data-g="${g || ''}">Save</button>${g && own ? `<button class="wide" data-do="dropCard" data-g="${g}">Delete this card</button>` : g && mine.has(g) ? `<button class="wide" data-do="dropCard" data-g="${g}">Go back to the original text</button>` : ''}`);
+const KINDS = { f: 'Daily reviews', q: 'Section questions', p: 'Picture quiz', l: 'Lookalikes' };
+function findCard(g) {       // any card, wherever it lives: {f, b, s, kind, facts}
+  for (const [s, p] of packs) {
+    for (const c of p.chapters) for (const x of c.q) if (x[0] === g) return { f: x[1], b: x[2], s, kind: 'q', facts: x[3].filter(y => cards.has(y)) };
+    if (p.facts[g]) return { f: p.facts[g][0], b: p.facts[g][1], s, kind: 'f' };
+    for (const x of p.looks) if (x[0] === g) return { f: x[1], b: x[2], s, kind: 'l' }; for (const c of p.pics || []) for (const x of c.q) if (x[0] === g) return { f: x[1], b: x[2], s, kind: 'p' };
+  }
+  const c = cards.get(g); return c && { f: c[0], b: c[1], s: c[2], kind: 'f' };
 }
+function deckChoice(s, k = 'f', c = '') {       // the decks of one subject
+  const p = packs.get(s), pick = (kind, name, label) => `<option value="${esc(kind + ':' + name)}" ${k === kind && (c || '') === name ? 'selected' : ''}>${esc(label)}</option>`, names = key_ => [...new Set([...(p?.[key_] || []).map(x => x.name), ...(k === (key_ === 'pics' ? 'p' : 'q') && c ? [c] : [])])];
+  return `<select id="e-d" data-deck>${pick('f', '', 'Daily reviews: starts as a new card')}<optgroup label="Section questions">${names('chapters').map(n => pick('q', n, n)).join('')}<option value="new:q">New chapter…</option></optgroup><optgroup label="Picture quiz">${names('pics').map(n => pick('p', n, n)).join('')}<option value="new:p">New picture deck…</option></optgroup><optgroup label="Compare">${pick('l', '', 'Lookalikes')}</optgroup></select>`;
+}
+const box = (id, label, h) => `<div class="field"><span id="${id}-l">${label}</span><div class="edit" id="${id}" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="${id}-l">${h}</div></div>`;
+function editor(g) {
+  const c = g && findCard(g); if (g && !c) return title('This card is not on this device');
+  const own = !g || g.startsWith('own'), m = mine.get(g), last = meta.get('newIn') || {}, s = own && g ? m.s : g ? c.s : packs.has(last.s) || last.s ? last.s : [...packs.keys()].sort()[0] || 'My cards', k = g ? m?.k : last.k, ch = g ? m?.c : last.c;
+  const all = [...new Set([...packs.keys(), ...[...mine.values()].map(x => x.s), s])].sort(), b = c ? c.b.slice(0, c.b.length - source(c.b).length) : '', tail = c ? strip(source(c.b)) : '';
+  return up(g ? '#/find' : '#/', g ? 'Search' : 'Today') + title(g ? 'Edit card' : 'Add a card', g ? esc(own ? '' : tail || c.s) : '') +
+    (own ? `<label class="field">Subject<select id="e-s">${all.map(x => `<option ${x === s ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="">New subject…</option></select></label><input type="text" id="e-s2" class="extra" maxlength="60" placeholder="Name of the new subject" aria-label="Name of the new subject" hidden>
+      <label class="field">Deck<span id="decks">${deckChoice(s, k || 'f', ch)}</span></label><input type="text" id="e-c2" class="extra" maxlength="80" placeholder="Name of the new deck" aria-label="Name of the new deck" hidden>` : '') +
+    `<div class="tools" role="toolbar" aria-label="Formatting">${[['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['underline', '<u>U</u>', 'Underline'], ['insertUnorderedList', '• List', 'List'], ['picture', 'Picture', 'Add a picture'], ['undo', 'Undo', 'Undo typing']].map(([x, t, n]) => `<button data-do="format" data-k="${x}" aria-label="${n}">${t}</button>`).join('')}</div>` +
+    box('e-f', 'Question', c ? c.f : '') + box('e-b', 'Answer', b) + `<button class="wide go" data-do="saveCard" data-g="${g || ''}">Save</button>` +
+    (g && own ? `<button class="wide" data-do="dropCard" data-g="${g}">Delete this card</button>` : g && m ? `<button class="wide" data-do="dropCard" data-g="${g}">Go back to the original text</button>` : '') +
+    (c?.facts?.length ? `<h2>Facts under this question</h2><div class="list">${c.facts.map(x => `<a class="row" href="#/edit/${x}"><span>${cards.get(x)[0]}<small>${cards.get(x)[1].split('<br><small>')[0]}</small></span></a>`).join('')}</div>` : '');
+}
+let writing = null;       // the field the cursor was in last
+$app.addEventListener('focusin', e => { if (e.target.classList?.contains('edit')) writing = e.target; });
+$app.addEventListener('mousedown', e => { if (e.target.closest('.tools')) e.preventDefault(); });
+$app.addEventListener('click', e => { if (e.target.matches('.edit img') && confirm('Remove this picture from the card?')) e.target.remove(); });
+$app.addEventListener('paste', e => { const at = e.target.closest?.('.edit'); if (!at) return; e.preventDefault(); const h = e.clipboardData.getData('text/html'), t = e.clipboardData.getData('text/plain'); document.execCommand('insertHTML', false, h ? clean(h) : html(t)); });
+$app.addEventListener('change', e => {
+  if (e.target.id === 'e-s') { const s = e.target.value; document.getElementById('e-s2').hidden = !!s; document.getElementById('decks').innerHTML = deckChoice(s); document.getElementById('e-c2').hidden = true; if (!s) document.getElementById('e-s2').focus(); }
+  if (e.target.id === 'e-d') { const n = e.target.value.startsWith('new:'); document.getElementById('e-c2').hidden = !n; if (n) document.getElementById('e-c2').focus(); }
+});
+
+// ---------- heatmap: a year at a time, past answers and coming reviews ----------
+let heatPage = 0;       // 0: the last nine months and the next three, -1: the year before that
+const dateOf = d => new Date(d * 86400000), longDate = d => dateOf(d).toLocaleDateString(undefined, { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+function activity() {       // day -> answers in the reviews and questions solved
+  const a = new Map(), add = t => { const d = dayOf(t); a.set(d, (a.get(d) || 0) + 1); }; log.forEach(x => add(x[0])); states.forEach(s => { if (s.done) add(s.done); }); return a;
+}
+function heatmap() {
+  const today = today_(), a = activity(), next = new Map(), end = today + 91 + heatPage * 364, first = end - 370 + (8 - dateOf(end - 370).getUTCDay()) % 7, short = d => dateOf(d).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short', year: 'numeric' }), name = `${short(first)} – ${short(end)}`;       // starts on a Monday
+  states.forEach((s, g) => { if (inReviews(s) && cards.has(g) && !s.susp && s.step === -1) { const d = Math.max(today + 1, s.due); if (s.due > today) next.set(d, (next.get(d) || 0) + 1); } });
+  const days = [...a.keys()].sort((x, y) => x - y), mean = days.length ? [...a.values()].reduce((x, y) => x + y, 0) / days.length : 1, level = n => n < mean * .5 ? 1 : n < mean ? 2 : n < mean * 1.6 ? 3 : 4; let run = 0, longest = 0, before = -9;
+  for (const d of days) { run = d === before + 1 ? run + 1 : 1; longest = Math.max(longest, run); before = d; } const now = before >= today - 1 ? run : 0, since = days.length ? today - days[0] + 1 : 1;
+  const cells = Array.from({ length: end - first + 1 }, (_, i) => { const d = first + i, n = a.get(d) || 0, f = next.get(d) || 0; return `<i data-day="${d}" data-n="${d > today ? f : n}" class="${d > today ? f ? 'f' + Math.min(4, Math.ceil(f / 10)) : '' : n ? 'h' + level(n) : ''}${d === today ? ' now' : ''}"></i>`; }).join('');
+  const months = Array.from({ length: end - first + 1 }, (_, i) => first + i).filter(d => dateOf(d).getUTCDate() === 1).map(d => `<span style="grid-column:${Math.floor((d - first) / 7) + 1}">${dateOf(d).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short' })}</span>`).join(''), total = days.filter(d => d >= first && d <= end).reduce((x, d) => x + a.get(d), 0);
+  return `<section class="heat"><div class="heat-top"><button class="plain" data-do="year" data-n="-1" aria-label="Earlier">‹</button><b class="num">${name}</b><button class="plain" data-do="year" data-n="1" aria-label="Later" ${heatPage >= 0 ? 'disabled' : ''}>›</button><span class="legend" aria-hidden="true">less <i></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> more</span></div>
+    <div class="heat-scroll" tabindex="0" role="group" aria-label="${name}: ${total} cards answered or solved on ${days.filter(d => d >= first && d <= end).length} days"><div class="months" aria-hidden="true">${months}</div><div class="cells" aria-hidden="true">${cells}</div></div>
+    <p class="soft" id="heat-day" aria-live="polite">Tap a day to see its number. Outlined colours are reviews still to come.</p>
+    <div class="heat-sum"><span><b class="num">${Math.round(days.length ? mean : 0)}</b> cards on an average day</span><span><b class="num">${days.length ? Math.round(days.length / since * 100) : 0}%</b> of days studied</span><span><b class="num">${longest}</b> days in a row at best</span><span><b class="num">${now}</b> days in a row now</span></div></section>`;
+}
+function heatToday() { const box = $app.querySelector('.heat-scroll'), now = box?.querySelector('.now'); if (now) box.scrollLeft = now.offsetLeft - box.clientWidth * .7; else if (box) box.scrollLeft = box.scrollWidth; }
+$app.addEventListener('click', e => { const d = e.target.dataset?.day; if (!d) return; $app.querySelector('.picked')?.classList.remove('picked'); e.target.classList.add('picked'); const n = +e.target.dataset.n, later = +d > today_(); document.getElementById('heat-day').textContent = `${longDate(+d)}: ${later ? `${plural(n, 'review')} due` : n ? `${plural(n, 'card')} done` : 'nothing done'}`; });
+$app.addEventListener('mouseover', e => { const d = e.target.dataset?.day; if (d && !e.target.title) e.target.title = `${longDate(+d)}: ${e.target.dataset.n}${+d > today_() ? ' due' : ''}`; });
 
 // ---------- custom study ----------
 const PLANS = {
@@ -159,7 +206,7 @@ function stats() {
   const coming = Array(14).fill(0), days = Array(30).fill(0); states.forEach((s, g) => { if (inReviews(s) && cards.has(g) && !s.susp && s.step === -1) { const d = Math.max(0, s.due - t); if (d < 14) coming[d]++; } }); month.forEach(x => { days[29 - (t - dayOf(x[0]))]++; });
   const rep = month.filter(x => x[3] === 1), sec = now.reduce((n, x) => n + x[4], 0) / 1000, buttons = [1, 2, 3, 4].map(n => month.filter(x => x[2] === n).length), total = month.length;
   return up('#/progress', 'Progress') + title('Statistics') + (log.length ? '' : '<p class="note">Answers are counted from now on. Do a few reviews and come back.</p>') +
-    `<h2>Today</h2><div class="stats">${stat(now.length, 'answers')}${stat(sec < 90 ? Math.round(sec) + ' s' : Math.round(sec / 60) + ' min', 'time')}${stat(now.length ? (sec / now.length).toFixed(0) + ' s' : '–', 'per card')}${stat(pct(now), 'not Again')}</div>
+    `<h2>My days</h2>${heatmap()}<h2>Today</h2><div class="stats">${stat(now.length, 'answers')}${stat(sec < 90 ? Math.round(sec) + ' s' : Math.round(sec / 60) + ' min', 'time')}${stat(now.length ? (sec / now.length).toFixed(0) + ' s' : '–', 'per card')}${stat(pct(now), 'not Again')}</div>
     <h2>Coming back in the next 14 days</h2>${chart('Cards due', coming, coming.map((_, i) => i ? `in ${i} d` : 'today'), 'cards')}
     <h2>Answers in the last 30 days</h2>${chart('Answers', days, days.map((_, i) => i === 29 ? 'today' : `${29 - i} d ago`), 'answers')}
     <h2>How well you remember</h2><p class="soft">Repeats in the last 30 days that were not Again. You aim for ${set.retention}%.</p><div class="stats">${stat(pct(rep), 'all repeats')}${stat(pct(rep.filter(x => x[5] < 21)), 'waited under 3 weeks')}${stat(pct(rep.filter(x => x[5] >= 21)), 'waited 3 weeks or more')}${stat(rep.length, 'repeats')}</div>
@@ -246,11 +293,27 @@ Object.assign(ACTIONS, {
   },
   restoreOne: b => restore([b.dataset.g]), restoreAll: () => confirm(`Restore all ${plural(gone.size, 'deleted card')}?`) && restore([...gone]), restoreSubject: b => restore(ids(whole.get(b.dataset.s))),
   async dropParts() { const p = route().p, parts = partsOf(p), list = [...$app.querySelectorAll('[data-part]:checked')].flatMap(x => { const i = x.dataset.part.lastIndexOf(':'); return parts[x.dataset.part.slice(0, i)][+x.dataset.part.slice(i + 1)][1]; }); if (!list.length) return toast('Tick something first.'); await remove(list); },
+  year(b) { heatPage = Math.min(0, heatPage + +b.dataset.n); const box = $app.querySelector('.heat'); box.outerHTML = heatmap(); heatToday(); },
+  format(b) {
+    const k = b.dataset.k, at = writing?.isConnected ? writing : document.getElementById('e-f'); if (k !== 'picture') { at.focus(); return document.execCommand(k); }
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.hidden = true; document.body.append(i); i.addEventListener('cancel', () => i.remove());
+    i.addEventListener('change', async () => {
+      const f = i.files[0]; i.remove(); if (!f) return;
+      try {
+        const bmp = await createImageBitmap(f), z = Math.min(1, 1000 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * z)); c.height = Math.max(1, Math.round(bmp.height * z)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        const blob = await new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(Error('empty')), 'image/webp', .85)), n = 'mine/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); await save('media', new Map(), n, blob);
+        const img = document.createElement('img'); img.dataset.pic = n; img.width = c.width; img.height = c.height; img.alt = 'Your picture'; img.src = URL.createObjectURL(blob); at.prepend(img);
+      } catch { alert('This picture could not be used. Try a JPG or PNG.'); }
+    });
+    i.click();
+  },
   async saveCard(b) {
-    const v = id => document.getElementById(id)?.value.trim() ?? '', f = v('e-f'), a = v('e-b'); let g = b.dataset.g; if (!f || !a) return toast('Please fill in the question and the answer.');
-    const isNew = !g, s = isNew || g.startsWith('own') ? v('e-s') || 'My cards' : subjectOf(g); if (isNew) g = 'own' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-    const done = [save('mine', mine, g, { f, b: a, s })]; if (isNew) done.push(setState(g, { on: Date.now() }), save('meta', meta, 'newIn', s));
-    allCards(); await Promise.all(done); toast(isNew ? 'Added. Write the next one, or go back.' : 'Saved'); if (isNew) { render(); document.getElementById('e-f').focus(); } else history.length > 1 ? history.back() : go('#/find');
+    const el = id => document.getElementById(id), full = x => x.textContent.trim() || x.querySelector('img'); let g = b.dataset.g; if (!full(el('e-f')) || !full(el('e-b'))) return toast('Please fill in the question and the answer.');
+    const isNew = !g, own = isNew || g.startsWith('own'), m = { f: clean(el('e-f').innerHTML), b: clean(el('e-b').innerHTML), s: own ? el('e-s').value || el('e-s2').value.trim() : findCard(g).s, h: 1 }; if (!m.s) return toast('Please write the name of the new subject.');
+    if (own) { let [k, ...c] = el('e-d').value.split(':'); c = c.join(':'); if (k === 'new') { k = c; c = el('e-c2').value.trim(); if (!c) return toast('Please write the name of the new deck.'); } m.k = k; if (c) m.c = c; }
+    if (isNew) g = 'own' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); const was = mine.get(g), done = [save('mine', mine, g, m)], s = states.get(g);
+    if (own && m.k === 'f' && !inReviews(s)) done.push(setState(g, { ...flagOnly(s), on: Date.now() })); else if (own && m.k !== 'f' && (!was || was.k !== m.k) && s) done.push(setState(g, flagOnly(s)));
+    if (isNew) done.push(save('meta', meta, 'newIn', { s: m.s, k: m.k, c: m.c })); allCards(); await Promise.all(done); toast(isNew ? `Added to ${m.s}: ${m.c || KINDS[m.k]}` : 'Saved'); if (isNew) { render(); scrollTo(0, 0); el('e-f').focus(); } else history.length > 1 ? history.back() : go('#/find');
   },
   async dropCard(b) {
     const g = b.dataset.g, own = g.startsWith('own'); if (!confirm(own ? 'Delete this card? This cannot be undone.' : 'Go back to the original text?')) return;
@@ -262,11 +325,11 @@ Object.assign(ACTIONS, {
   async exportAll(b) {
     b.disabled = true; const old = b.textContent, index = [], parts = [];
     try {
-      for (const s of [...packs.keys()].sort()) {
-        b.textContent = `Collecting ${s}…`; const text = new Blob([JSON.stringify(packs.get(s))]), range = IDBKeyRange.bound(s + '/', s + '/\uffff'), store = db.transaction('media').objectStore('media'), [names, blobs] = await Promise.all([req(store.getAllKeys(range)), req(store.getAll(range))]);
+      for (const s of [...whole.keys()].sort()) {
+        b.textContent = `Collecting ${s}…`; const text = new Blob([JSON.stringify(withoutGone(whole.get(s)))]), range = IDBKeyRange.bound(s + '/', s + '/\uffff'), store = db.transaction('media').objectStore('media'), [names, blobs] = await Promise.all([req(store.getAllKeys(range)), req(store.getAll(range))]);
         index.push({ subject: s, size: text.size, media: names.map((n, i) => [n, blobs[i].size]) }); parts.push(text, ...blobs);
       }
-      const head = new Blob([JSON.stringify({ kind: 'bundle', v: 1, packs: index, mine: Object.fromEntries(mine) })]);
+      const head = new Blob([JSON.stringify({ kind: 'bundle', v: 1, packs: index, mine: Object.fromEntries(mine), pics: await ownPics() })]);
       await giveFile(new File([`${MAGIC}${head.size}\n`, head, ...parts], 'All subjects.revise', { type: 'application/octet-stream' }));
     } catch (e) { alert('The file could not be made.\n' + e); }
     b.disabled = false; b.textContent = old;
@@ -277,7 +340,7 @@ Object.assign(ACTIONS, {
   },
   async dropSubject(b) {
     const s = b.dataset.s; if (!confirm(`Delete the cards of ${s} from this device?`)) return;
-    const t = db.transaction(['packs', 'media'], 'readwrite'), done = finished(t); t.objectStore('packs').delete(s); t.objectStore('media').delete(IDBKeyRange.bound(s + '/', s + '/\uffff')); await done; whole.delete(s); topics.clear(); past.length = 0; allCards(); render();
+    const t = db.transaction(['packs', 'media'], 'readwrite'), done = finished(t); t.objectStore('packs').delete(s); t.objectStore('media').delete(IDBKeyRange.bound(s + '/', s + '/\uffff')); await done; whole.delete(s); past.length = 0; allCards(); render();
   },
 });
 $app.addEventListener('input', e => { const k = e.target.dataset?.set; if (k && SETTINGS[k].t === 'slide') e.target.previousElementSibling.textContent = e.target.value + SETTINGS[k].u; });

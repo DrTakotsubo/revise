@@ -29,9 +29,10 @@ function showWall(study) {
   const slot = study && art.has(slotKey('solve')) ? 'solve' : 'wall', box = document.getElementById('wall'), x = slotImg(slot, ''); box.innerHTML = x; if (x) box.firstChild.style.opacity = slotSet(slot).v / 100;
 }
 const $app = document.getElementById('app'), $file = document.getElementById('file');
-const packs = new Map(), states = new Map(), cards = new Map(), meta = new Map(), mine = new Map();   // mine: cards the user wrote or changed {f, b, s} as plain text
+const packs = new Map(), states = new Map(), cards = new Map(), meta = new Map(), mine = new Map();   // mine: cards the user wrote or changed {f, b, s: subject, h: 1 = HTML, k: deck kind, c: chapter}
 const whole = new Map(), gone = new Set();      // subjects as they were loaded, and the ids of cards the user deleted: `packs` is whole without gone
-let log = [];        // every answer in the reviews: [time, guid, button, kind (0 learning, 1 repeat), milliseconds, wait before it in days]
+const topics = new Map();
+let log = [], index = null;        // every answer in the reviews: [time, guid, button, kind (0 learning, 1 repeat), milliseconds, wait before it in days]
 // subject: pack, guid: state, guid: [front, back, subject]
 useTheme(theme);
 let db, open = false, cur = null, shownAt = 0, session = null;
@@ -69,15 +70,44 @@ const setState = (g, v) => save('states', states, g, v);
 function addCards(p) { Object.entries(p.facts).forEach(([g, c]) => cards.set(g, [...c, p.subject])); [...p.looks, ...allPics(p)].forEach(([g, f, b]) => cards.set(g, [f, b, p.subject])); }
 
 const html = text => esc(text.trim()).replace(/\n/g, '<br>');
+// Edited text comes from a page the user can paste into, and from files: only plain formatting is kept.
+const TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'SUB', 'SUP', 'SMALL', 'MARK', 'BR', 'DIV', 'P', 'SPAN', 'UL', 'OL', 'LI', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TD', 'TH', 'A', 'IMG']), STYLES = ['text-align', 'margin', 'margin-left', 'padding', 'border-left', 'border-collapse', 'font-size'];
+function clean(text) {
+  const t = document.createElement('template'); t.innerHTML = text;
+  (function walk(node) {
+    for (const el of [...node.childNodes]) {
+      if (el.nodeType === 3) continue;
+      if (el.nodeType !== 1 || ['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'TITLE'].includes(el.tagName)) { el.remove(); continue; }
+      walk(el); if (!TAGS.has(el.tagName)) { el.replaceWith(...el.childNodes); continue; }
+      const pic = el.dataset.pic, size = ['width', 'height', 'colspan', 'rowspan', 'border'].filter(a => /^\d{1,4}$/.test(el.getAttribute(a) || '')).map(a => [a, el.getAttribute(a)]), href = /^https?:\/\//.test(el.getAttribute('href') || '') ? el.getAttribute('href') : '', style = STYLES.map(k => [k, el.style.getPropertyValue(k)]).filter(([, v]) => v && !/url|expression/i.test(v));
+      for (const a of [...el.attributes]) el.removeAttribute(a.name);
+      if (el.tagName === 'IMG') { if (!pic) { el.remove(); continue; } el.dataset.pic = pic; } size.forEach(([a, v]) => el.setAttribute(a, v)); if (el.tagName === 'A' && href) el.setAttribute('href', href); style.forEach(([k, v]) => el.style.setProperty(k, v));
+    }
+  })(t.content);
+  return t.innerHTML.trim();
+}
+const sideOf = (m, k) => m.h ? clean(m[k]) : html(m[k]), source = b => { const at = b.lastIndexOf('<br><small>'); return at < 0 || b.length - at > 600 ? '' : b.slice(at); };      // the line with subject, topic and page stays as it is
+const edited = (g, f, b) => { const m = mine.get(g); return m ? [sideOf(m, 'f'), sideOf(m, 'b') + source(b)] : [f, b]; };
+function withEdits(p) {
+  const list = x => x.map(c => mine.has(c[0]) ? [c[0], ...edited(c[0], c[1], c[2]), ...c.slice(3)] : c);
+  return { ...p, chapters: p.chapters.map(c => ({ ...c, q: list(c.q) })), facts: Object.fromEntries(Object.entries(p.facts).map(([g, c]) => [g, mine.has(g) ? edited(g, ...c) : c])), looks: list(p.looks), pics: (p.pics || []).map(c => ({ ...c, q: list(c.q) })) };
+}
+function putOwn(g, m) {       // a card of the user's own goes into the deck they chose
+  if (!m.k || m.k === 'f') return cards.set(g, [sideOf(m, 'f'), sideOf(m, 'b'), m.s]);
+  const p = { chapters: [], facts: {}, looks: [], pics: [], subject: m.s, kind: 'cards', v: 1, ...packs.get(m.s) }, card = [g, sideOf(m, 'f'), sideOf(m, 'b'), ...(m.k === 'q' ? [[]] : [])];
+  if (m.k === 'l') p.looks = [...p.looks, card];
+  else { const k = m.k === 'q' ? 'chapters' : 'pics', name = m.c || 'My own cards', at = (p[k] || []).findIndex(c => c.name === name); p[k] = at < 0 ? [...(p[k] || []), { name, q: [card] }] : p[k].map((c, i) => i === at ? { ...c, q: [...c.q, card] } : c); }
+  packs.set(m.s, p);
+}
 function withoutGone(p) {
   const left = list => list.filter(q => !gone.has(q[0])), facts = Object.fromEntries(Object.entries(p.facts).filter(([g]) => !gone.has(g)));
   return { ...p, chapters: p.chapters.map(c => ({ ...c, q: left(c.q) })).filter(c => c.q.length), facts, looks: left(p.looks), pics: (p.pics || []).map(c => ({ ...c, q: left(c.q) })).filter(c => c.q.length) };
 }
 const ids = p => [...p.chapters.flatMap(c => c.q.map(q => q[0])), ...Object.keys(p.facts), ...p.looks.map(q => q[0]), ...allPics(p).map(q => q[0])];
 function allCards() {
-  gone.clear(); (meta.get('gone') || []).forEach(g => gone.add(g)); packs.clear(); whole.forEach((p, s) => packs.set(s, gone.size && ids(p).some(g => gone.has(g)) ? withoutGone(p) : p));
-  cards.clear(); index = null; packs.forEach(addCards);
-  mine.forEach((m, g) => { if (gone.has(g)) return; const old = cards.get(g), at = old ? old[1].lastIndexOf('<br><small>') : -1; cards.set(g, [html(m.f), html(m.b) + (at < 0 ? '' : old[1].slice(at)), m.s]); });
+  gone.clear(); (meta.get('gone') || []).forEach(g => gone.add(g)); packs.clear(); cards.clear(); index = null; topics.clear();
+  whole.forEach((p, s) => { const all = gone.size || mine.size ? ids(p) : []; let x = all.some(g => gone.has(g)) ? withoutGone(p) : p; if (all.some(g => mine.has(g))) x = withEdits(x); packs.set(s, x); });
+  mine.forEach((m, g) => { if (g.startsWith('own') && !gone.has(g)) putOwn(g, m); }); packs.forEach(addCards);
 }
 
 // ---------- loading files ----------
@@ -91,7 +121,7 @@ function isPack(p) {
 const IMAGES = { UklGR: 'image/webp', '/9j/': 'image/jpeg', iVBOR: 'image/png' }, imageType = b64 => isText(b64) && IMAGES[Object.keys(IMAGES).find(k => b64.startsWith(k))];
 const hasPics = p => (p.pics === undefined || Array.isArray(p.pics) && p.pics.every(c => isObject(c) && isText(c.name) && Array.isArray(c.q) && c.q.every(isCard))) && (p.media === undefined || isObject(p.media) && Object.entries(p.media).every(([n, b]) => n.startsWith(p.subject + '/') && imageType(b)));
 const isBackup = p => p.v === 1 && Number.isFinite(p.at) && isObject(p.states) && Object.entries(p.states).every(([g, s]) => isId(g) && isObject(s) && Object.values(s).every(Number.isFinite))
-  && (p.mine === undefined || isMine(p.mine)) && (p.gone === undefined || Array.isArray(p.gone) && p.gone.every(isId))
+  && (p.mine === undefined || isMine(p.mine)) && isPics(p.pics) && (p.gone === undefined || Array.isArray(p.gone) && p.gone.every(isId))
   && (p.log === undefined || Array.isArray(p.log) && p.log.every(x => Array.isArray(x) && x.length === 6 && isId(x[1]) && x.every((v, i) => i === 1 || Number.isFinite(v))));
 
 async function storePack(pack, files) {       // cards and pictures of one subject, all or nothing
@@ -101,29 +131,36 @@ async function storePack(pack, files) {       // cards and pictures of one subje
 }
 // One file with many subjects: "REVISE1 <bytes of the index>\n", the index, then each subject's cards and pictures. It is read piece by piece, so a phone never holds all of it.
 const MAGIC = 'REVISE1 ', PICTURE = [['image/webp', 'RIFF'], ['image/jpeg', '\xff\xd8\xff'], ['image/png', '\x89PNG']];
-const isMine = x => isObject(x) && Object.entries(x).every(([g, m]) => isId(g) && isObject(m) && [m.f, m.b, m.s].every(isText));
+const isMine = x => isObject(x) && Object.entries(x).every(([g, m]) => isId(g) && isObject(m) && [m.f, m.b, m.s].every(isText) && (m.h === undefined || m.h === 1) && (m.k === undefined || ['f', 'q', 'p', 'l'].includes(m.k)) && (m.c === undefined || isText(m.c)));
+const isPics = x => x === undefined || isObject(x) && Object.entries(x).every(([n, b]) => n.startsWith('mine/') && imageType(b)), toBlob = b => new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: imageType(b) });
+async function storeOwnPics(x = {}) { const t = db.transaction('media', 'readwrite'), done = finished(t); Object.entries(x).forEach(([n, b]) => t.objectStore('media').put(toBlob(b), n)); await done; }
+async function ownPics() {        // pictures inside the user's own and edited cards, as text for a backup
+  const out = {}; for (const n of new Set([...mine.values()].flatMap(m => [...(m.f + m.b).matchAll(/data-pic="(mine\/[^"]+)"/g)].map(x => x[1])))) { const b = await req(db.transaction('media').objectStore('media').get(n)); if (b) out[n] = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.readAsDataURL(b); }); }
+  return out;
+}
+const mineCopy = m => Object.fromEntries(['f', 'b', 's', 'h', 'k', 'c'].filter(k => m[k] !== undefined).map(k => [k, m[k]]));
 async function loadBundle(file, line) {
-  const size = +line.slice(MAGIC.length), from = line.length + 1, whole = n => Number.isInteger(n) && n > 0; let index; try { index = JSON.parse(await file.slice(from, from + size).text()); } catch { }
-  if (!isObject(index) || index.kind !== 'bundle' || index.v !== 1 || !Array.isArray(index.packs) || !index.packs.every(p => isObject(p) && isText(p.subject) && whole(p.size) && Array.isArray(p.media) && p.media.every(m => Array.isArray(m) && isText(m[0]) && m[0].startsWith(p.subject + '/') && whole(m[1])))) throw Error('The file is damaged.');
-  const total = index.packs.reduce((n, p) => n + p.size + p.media.reduce((k, m) => k + m[1], 0), from + size); if (total !== file.size) throw Error('The file is not complete. Copy or download it again.');
+  const size = +line.slice(MAGIC.length), from = line.length + 1, whole = n => Number.isInteger(n) && n > 0; let head; try { head = JSON.parse(await file.slice(from, from + size).text()); } catch { }
+  if (!isObject(head) || head.kind !== 'bundle' || head.v !== 1 || !Array.isArray(head.packs) || !head.packs.every(p => isObject(p) && isText(p.subject) && whole(p.size) && Array.isArray(p.media) && p.media.every(m => Array.isArray(m) && isText(m[0]) && m[0].startsWith(p.subject + '/') && whole(m[1])))) throw Error('The file is damaged.');
+  const total = head.packs.reduce((n, p) => n + p.size + p.media.reduce((k, m) => k + m[1], 0), from + size); if (total !== file.size) throw Error('The file is not complete. Copy or download it again.');
   let at = from + size;
-  for (const [i, p] of index.packs.entries()) {
-    $app.innerHTML = `<div class="hi big">${buddy()}</div><h1>Loading ${i + 1} of ${index.packs.length}</h1><p class="soft">${esc(p.subject)}</p>${meter(at, total)}`;
+  for (const [i, p] of head.packs.entries()) {
+    $app.innerHTML = `<div class="hi big">${buddy()}</div><h1>Loading ${i + 1} of ${head.packs.length}</h1><p class="soft">${esc(p.subject)}</p>${meter(at, total)}`;
     let pack; try { pack = JSON.parse(await file.slice(at, at + p.size).text()); } catch { } at += p.size;
     if (!isObject(pack) || pack.kind !== 'cards' || pack.subject !== p.subject || !isPack(pack) || !hasPics(pack)) throw Error(`The cards of ${p.subject} are damaged.`);
     const bytes = await file.slice(at, at + p.media.reduce((n, m) => n + m[1], 0)).arrayBuffer(); let k = 0;
     const files = p.media.map(([name, n]) => { const b = new Uint8Array(bytes, k, n), type = PICTURE.find(([, magic]) => [...magic].every((c, j) => b[j] === c.charCodeAt(0))); k += n; if (!type) throw Error(`A picture of ${p.subject} is damaged.`); return [name, new Blob([b], { type: type[0] })]; });
     at += bytes.byteLength; delete pack.media; await storePack(pack, files);
   }
-  if (isMine(index.mine)) for (const [g, m] of Object.entries(index.mine)) if (!mine.has(g)) await save('mine', mine, g, { f: m.f, b: m.b, s: m.s });
-  topics.clear(); allCards(); navigator.storage?.persist?.().catch(() => {}); go('#/subjects'); render(); toast(`${plural(index.packs.length, 'subject')} loaded`);
+  if (isMine(head.mine) && isPics(head.pics)) { await storeOwnPics(head.pics); for (const [g, m] of Object.entries(head.mine)) if (!mine.has(g)) await save('mine', mine, g, mineCopy(m)); }
+  allCards(); navigator.storage?.persist?.().catch(() => {}); go('#/subjects'); render(); toast(`${plural(head.packs.length, 'subject')} loaded`);
 }
 async function load(file) {
   const start = file.slice ? await file.slice(0, 40).text() : ''; if (start.startsWith(MAGIC)) return loadBundle(file, start.split('\n')[0]);
   let p; try { p = JSON.parse(await file.text()); } catch { p = null; }
   if (isObject(p) && p.kind === 'cards' && isPack(p) && hasPics(p)) {
     const { media = {}, ...pack } = p, files = Object.entries(media).map(([n, b]) => [n, new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: imageType(b) })]);
-    await storePack(pack, files); topics.clear(); allCards();
+    await storePack(pack, files); allCards();
     navigator.storage?.persist?.().catch(() => {});
     go('#/s/' + key(p.subject));
   } else if (isObject(p) && p.kind === 'backup' && isBackup(p)) {
@@ -133,7 +170,7 @@ async function load(file) {
     for (const [name, map, from] of [['states', states, p.states], ['mine', mine, p.mine || {}]]) { const s = t.objectStore(name); s.clear(); map.clear(); Object.entries(from).forEach(([g, v]) => { s.put(v, g); map.set(g, v); }); }
     const l = t.objectStore('log'); l.clear(); log2.forEach(x => l.put(x, x[0])); await done; log = log2;
     if (p.settings) { set = cleanSettings(p.settings); applySettings(); }
-    await save('meta', meta, 'gone', p.gone || []); allCards(); past.length = 0; cur = null; go('#/');
+    await storeOwnPics(p.pics); await save('meta', meta, 'gone', p.gone || []); allCards(); past.length = 0; cur = null; go('#/');
   } else alert(`${file.name || 'This'} is not a card file or a backup from this app. It was skipped.`);
 }
 
@@ -146,8 +183,8 @@ async function giveFile(file) {        // the phone's share window, else a downl
   return true;
 }
 async function backup() {
-  const now = Date.now(), d = new Date(now), name = `revise-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
-  const file = new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states), mine: Object.fromEntries(mine), log, settings: set, gone: [...gone] })], name, { type: 'text/plain' });   // .txt: Android does not share .json
+  const pics = await ownPics(), now = Date.now(), d = new Date(now), name = `revise-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
+  const file = new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states), mine: Object.fromEntries(mine), log, settings: set, gone: [...gone], pics })], name, { type: 'text/plain' });   // .txt: Android does not share .json
   if (!await giveFile(file)) return;
   await save('meta', meta, 'backup', now); render();
 }
@@ -259,8 +296,8 @@ const row = (href, name, a, n, under = '', s = '') => `<a class="row ${s ? 'has'
 const strip = html => html.replace(/<[^>]*>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
 // The back ends with "<br><small>Subject 01 - Chapter · Topic > Section · page 1</small>".
-const topics = new Map();
 function topic(q) {
+  if (q[0].startsWith('own')) return 'My own cards';
   if (!topics.has(q[0])) { const at = q[2].lastIndexOf('<br><small>'), part = at < 0 ? [] : strip(q[2].slice(at)).split(' · '); topics.set(q[0], part.length > 1 && part[1].split(' > ').find(t => !/^\d+ - /.test(t)) || 'General'); }
   return topics.get(q[0]);
 }
@@ -315,6 +352,7 @@ function home() {
     ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${set.newDay} new a day.</p>` : ''}
     <div class="pair"><a class="btn" href="#/custom">Custom study</a><a class="btn" href="#/new">Add a card</a></div>
     ${r ? `<h2>Continue solving</h2><div class="list film">${row(`#/q/${key(r[0].subject)}/${r[1]}`, r[0].chapters[r[1]].name, solved(r[0].chapters[r[1]].q), r[0].chapters[r[1]].q.length, esc(r[0].subject), r[0].subject)}</div>` : ''}
+    ${set.heat ? `<h2>My days</h2>${heatmap()}` : ''}
     ${states.size < 20 ? `<h2>New here?</h2>${helpLink()}` : ''}
     ${extra.length ? `<h2>For a change</h2><div class="tiles">${extra.slice(0, 4).map(([t, s, h]) => `<a class="tile" ${hue(s)} href="${h}">${badge(s)}<span><b>${t}</b><small>${esc(s)}</small></span></a>`).join('')}</div>` : ''}
     ${set.backupDays && states.size > 20 && (!at || Date.now() - at > set.backupDays * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
@@ -345,7 +383,6 @@ const looks = () => `<div class="themes" role="radiogroup" aria-label="Theme">${
   <a class="btn wide go" href="#/pics">Choose your own pictures for ${THEMES[theme][0]}</a>`;
 
 // ---------- search ----------
-let index = null;
 const plainText = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();       // so mgso4 finds MgSO₄
 function buildIndex() {
   const out = [], add = (kind, g, f, b, href) => out.push({ kind, g, f, b, href, text: plainText(strip(f + ' ' + b)) }), body = b => b.slice(0, b.lastIndexOf('<br><small>') >>> 0);
@@ -354,7 +391,7 @@ function buildIndex() {
     Object.keys(p.facts).forEach(g => { const [f, b] = cards.get(g); add('fact', g, f, body(b)); });
     p.chapters.forEach((c, i) => c.q.forEach(q => add('question', q[0], q[1], body(q[2]), `#/q/${k}/${i}/${q[0]}`)));
   });
-  mine.forEach((m, g) => { if (g.startsWith('own') && cards.has(g)) { const [f, b] = cards.get(g); add('fact', g, f, b); } });
+  mine.forEach((m, g) => { if (g.startsWith('own') && (!m.k || m.k === 'f') && cards.has(g)) { const [f, b] = cards.get(g); add('fact', g, f, b); } });
   return out;
 }
 const find = () => title('Search') + `<input type="search" id="find" placeholder="Try misoprostol, or HELLP" aria-label="Search all questions and facts" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(sessionStorage.find || '')}">${filterBar()}<div id="found" aria-live="polite"></div>`;
@@ -448,14 +485,14 @@ function render() {
   document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
-  showPictures(); studyExtras(study); showWall(study);
+  showPictures(); heatToday(); studyExtras(study); showWall(study);
   shownAt = Date.now();
 }
 let urls = [];
 async function showPictures() {
   urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
   for (const img of $app.querySelectorAll('img[data-pic]')) {
-    img.alt = 'Picture for this question'; img.dataset.do = 'zoom'; img.tabIndex = 0; img.setAttribute('role', 'button');
+    img.alt = 'Picture for this question'; if (!img.closest('.edit')) { img.dataset.do = 'zoom'; img.tabIndex = 0; img.setAttribute('role', 'button'); }
     const blob = await req(db.transaction('media').objectStore('media').get(img.dataset.pic)).catch(() => null);
     if (!img.isConnected) return;
     if (blob) { const u = URL.createObjectURL(blob); urls.push(u); img.src = u; } else img.replaceWith('The picture is missing. Load the card file again.');
@@ -534,7 +571,7 @@ $app.addEventListener('click', e => {
 $app.addEventListener('input', e => { if (e.target.id === 'find') { clearTimeout(found.wait); found.wait = setTimeout(() => document.getElementById('found') && found(e.target.value), 150); } });
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !packs.size || document.querySelector('dialog[open]')) return;
-  const typing = e.target.matches?.('input:not([type=checkbox]), textarea, select'), press = s => { const b = $app.querySelector(s); if (b) { e.preventDefault(); b.click(); } return b; };
+  const typing = e.target.matches?.('input:not([type=checkbox]), textarea, select, [contenteditable]'), press = s => { const b = $app.querySelector(s); if (b) { e.preventDefault(); b.click(); } return b; };
   if (typing) return;
   if (!document.body.classList.contains('study')) {
     if (e.key === '/') { e.preventDefault(); go('#/find'); } else if (e.key === 'r') go('#/r');

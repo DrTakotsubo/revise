@@ -39,7 +39,9 @@ The same guide is in the app under **How it works**.
 - **Settings:** cards a day, order, learning steps, FSRS (wanted memory, longest wait, your own parameters), difficult cards, two-button mode, swipes, timer, text size, light or dark.
 - **⋯ on a card:** flag, hide until tomorrow, suspend, choose the next date, start over, edit, card info.
 - **Custom study** (on Today): more new cards, review ahead, repeat what you forgot, flagged cards, one subject.
-- **Your own cards:** Today > Add a card.
+- **Your own cards:** Today > Add a card. Choose the subject and the deck, or make a new one.
+- **Edit any card:** ⋯ > Edit this card. Change text, tables and pictures, and go back to the original any time.
+- **Heatmap:** on Today and under Statistics.
 - **Search** can filter: due, new, flagged, suspended, difficult, your own.
 - **Delete cards:** ⋯ on a card, **Select several** in Search, or whole chapters under Settings > Cards and backup. Deleted cards can be restored.
 - **Statistics:** under Progress.
