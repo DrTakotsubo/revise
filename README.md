@@ -8,7 +8,8 @@ The app is empty. You load your own card files into it, and they stay on your de
 
 ## Install
 
-- **Android:** open the link in Chrome, tap ⋮, then **Add to Home screen**.
+- **Android app:** download `Revise.apk` from the [latest release](https://github.com/DrTakotsubo/revise/releases/latest) and tap it. Android asks once whether your browser may install apps. It adds a home screen widget and the link to Anki on a laptop. For a new version, download it again and install it over the old one: your cards and progress stay.
+- **Android without the app file:** open the link in Chrome, tap ⋮, then **Add to Home screen**.
 - **iPhone:** open the link in Safari, tap Share, then **Add to Home Screen**. Do this before you load cards, and always open the app from the home screen.
 - **Laptop:** just open the link.
 
@@ -45,17 +46,22 @@ The same guide is in the app under **How it works**.
 - **iPhone widget:** Settings > iPhone widget, with the free app [Scriptable](https://scriptable.app).
 - **Search** can filter: due, new, flagged, suspended, difficult, your own.
 - **Delete cards:** ⋯ on a card, **Select several** in Search, or whole chapters under Settings > Cards and backup. Deleted cards can be restored.
+- **Solved by mistake:** tap the ✓ in the chapter, or Search > Solved lately.
+- **Start a part again:** a subject, chapter or deck, with undo.
+- **Sounds and music:** built in, or your own files for each moment (MP3, M4A, WAV and FLAC work everywhere).
 - **Statistics:** under Progress.
 
 Not included: opening Anki's own `.apkg` files.
 
 ## Sync
 
-**Settings > Sync between my devices** keeps your progress in a private project in your own GitHub account. You make the project and a key that works only for it. Devices are combined: for each card the latest answer counts. Card files are not synced, so load them once on every device.
+**Settings > Sync between my devices** keeps your progress in a private project in your own GitHub account. You make the project and a key that works only for it. Devices are combined: for each card the latest answer counts. The theme and all settings are synced too. Card files, and pictures and sounds you chose yourself, are not: load them once on every device.
+
+**Anki (Android app only):** Settings > Connect Anki on my laptop exchanges answers and new cards with Anki through the add-on AnkiConnect. Set a key in its settings. Use it only in your own network: it is not encrypted there.
 
 ## Themes
 
-Tap **Theme** on the Today page: **Earth** (six earthy palettes), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
+Tap **Theme** on the Today page: **Earth** (six earthy palettes), **Meadow** (hand-drawn hills and paper), **Web City** (comic book red and blue), **Arc Armour** (red and gold metal with a glowing core) or **Pocket Quest** (tall grass and a small companion). Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
 
 ## Keep your progress safe
 
@@ -92,4 +98,4 @@ A card file is JSON. Please load only cards you are allowed to use, and do not a
 }
 ```
 
-`q1` and `f1` are ids. Each must be used only once in all your files. The spacing of the reviews uses FSRS-6, the same method as Anki.
+`q1` and `f1` are ids. Each must be used only once in all your files. The spacing of the reviews uses FSRS-6, the same method and the same rules as Anki.
