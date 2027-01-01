@@ -149,7 +149,59 @@ function settingsPage(panel) {
     (panel === 'data' ? `<h2>Subjects on this device</h2>${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<div class="set"><span>${esc(s)}</span><button data-do="dropSubject" data-s="${esc(s)}" aria-label="Delete ${esc(s)}">Delete</button></div>`).join('')}</div><p class="soft">Deleting a subject frees space. Your progress in it stays and returns when you load its file again.</p>` : '<p class="soft">None yet.</p>'}<h2>Start from zero</h2><button class="wide" data-do="resetProgress">Delete all my progress</button>` : '');
 }
 
+// ---------- a picture for every part of a theme ----------
+const SLOTS = {       // part: [name, hint, shape]
+  wall: ['Page background', 'Behind every page', 'tint'], solve: ['Background while solving', 'Behind the cards', 'tint'], card: ['Question card', 'On the card itself', 'tint'], button: ['Main buttons', 'Show answer, Start reviews, Save', 'tint'],
+  today: ['Today box', 'The big box with today’s cards', 'wide'], film: ['Continue box', 'The chapter you are in', 'tint'], finish: ['Finished screen', 'When a chapter or your reviews are done', 'tall'],
+  'buddy-hello': ['Character: ready', 'On Today, when cards are waiting', 'free'], 'buddy-happy': ['Character: happy', 'When you finish something', 'free'], 'buddy-sleepy': ['Character: resting', 'On Today, when nothing is waiting', 'free'],
+  'tab:today': ['Today', '', 'icon'], 'tab:subjects': ['Subjects', '', 'icon'], 'tab:search': ['Search', '', 'icon'], 'tab:progress': ['Progress', '', 'icon'], 'tab:settings': ['Settings', '', 'icon'],
+};
+function slotInfo(slot) {
+  if (Object.hasOwn(SLOTS, slot)) return SLOTS[slot]; const [kind, ...rest] = slot.split(':'), s = rest.join(':');
+  return packs.has(s) ? kind === 'subject' ? [s, 'On the subject list and page', 'wide'] : kind === 'icon' ? [s, 'The small icon of the subject', 'icon'] : null : null;
+}
+function picturesPage() {
+  const subj = [...packs.keys()].sort(), row = slot => { const [n, hint] = slotInfo(slot), on = art.has(slotKey(slot)); return `<a class="slot" href="#/pic/${key(slot)}"><span class="pic">${on ? slotImg(slot, '') : ''}</span><span><b>${esc(n)}</b><small>${on ? 'Your picture' : hint || 'Original'}</small></span></a>`; };
+  const group = (h, list, text = '') => list.length ? `<h2>${h}</h2>${text ? `<p class="soft">${text}</p>` : ''}<div class="slots">${list.map(row).join('')}</div>` : '', set_ = artKeys('scene');
+  return up('#/set/look', 'Look') + title(`Pictures for ${THEMES[theme][0]}`, 'Tap a part and choose a picture from your device. Each theme keeps its own. They stay on this device and are not in the backup.') +
+    `<h2>Picture set</h2><div class="own-pic"><p class="soft">Add many at once. They fill the Today box and the subjects wherever you have not chosen a picture yourself.</p><button data-do="pic" data-k="scene">Add</button></div>${set_.length ? `<div class="thumbs">${set_.map((x, i) => `<button data-do="noArt" data-k="${x}" aria-label="Remove picture ${i + 1}"><img src="${art.get(x)}" alt=""><span aria-hidden="true">×</span></button>`).join('')}</div>` : ''}` +
+    group('Whole app', ['wall', 'solve', 'card', 'button']) + group('Today and finish', ['today', 'film', 'finish']) + group('Character', ['buddy-hello', 'buddy-happy', 'buddy-sleepy'], 'A PNG with a clear background works best.') +
+    group('Subjects', subj.map(s => 'subject:' + s)) + group('Subject icons', subj.map(s => 'icon:' + s)) + group('Menu icons', ['tab:today', 'tab:subjects', 'tab:search', 'tab:progress', 'tab:settings']) +
+    (artKeys('').length ? `<h2>Reset</h2><button class="wide" data-do="noArts">Remove all my pictures from ${THEMES[theme][0]}</button>` : '');
+}
+function picturePage(raw) {
+  let slot; try { slot = decodeURIComponent(raw); } catch { } const info = slot && slotInfo(slot); if (!info) return picturesPage();
+  const [n, hint, shape] = info, on = art.has(slotKey(slot)), o = slotSet(slot), slide = (k, label) => `<div class="set t-slide"><label for="p-${k}">${label}</label><output class="num">${o[k]}%</output><input type="range" id="p-${k}" data-pic="${k}" data-slot="${esc(slot)}" min="${k === 'v' ? 5 : 0}" max="100" value="${o[k]}"></div>`;
+  return up('#/pics', 'Pictures') + title(esc(n), hint) + `<div class="preview p-${shape}">${on ? slotImg(slot, '') : '<span class="soft">No picture yet</span>'}${shape === 'tint' ? '<span class="sample">This is how text looks</span>' : ''}</div>
+    <button class="wide go" data-do="pic" data-k="${esc(slot)}">${on ? 'Choose another picture' : 'Choose a picture'}</button>
+    ${on && shape !== 'free' ? `<h2>Adjust</h2><div class="list">${slide('y', 'Up and down')}${slide('x', 'Left and right')}${shape === 'tint' ? slide('v', 'How strongly it shows') : ''}</div>${shape === 'tint' ? '<p class="soft">If the text is hard to read, make the picture weaker.</p>' : ''}` : ''}
+    ${on ? `<button class="wide" data-do="noArt" data-k="${esc(slotKey(slot))}">Go back to the original</button>` : ''}`;
+}
+function showPreview(slot) {        // live while the sliders move
+  const o = slotSet(slot), img = $app.querySelector('.preview img'); if (!img) return;
+  img.style.objectPosition = `${o.x}% ${o.y}%`; if (slotInfo(slot)[2] === 'tint') img.style.opacity = o.v / 100; applyArt(); showWall(false);
+}
+$app.addEventListener('input', e => { const { pic, slot } = e.target.dataset || {}; if (!pic) return; meta.set('set:' + slotKey(slot), { ...slotSet(slot), [pic]: +e.target.value }); e.target.previousElementSibling.textContent = e.target.value + '%'; showPreview(slot); });
+$app.addEventListener('change', e => { const { pic, slot } = e.target.dataset || {}; if (pic) { const k = 'set:' + slotKey(slot); save('meta', meta, k, meta.get(k)); } });
+
 Object.assign(ACTIONS, {
+  pic(b) {
+    const slot = b.dataset.k, many = slot === 'scene', shape = many ? 'wide' : slotInfo(slot)[2], most = { icon: 192, free: 720 }[shape] || 1280, i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.multiple = many; i.hidden = true; document.body.append(i);
+    i.addEventListener('cancel', () => i.remove());
+    i.addEventListener('change', async () => {
+      const files = [...i.files].slice(0, 40); i.remove(); let bad = 0;
+      for (const [n, f] of files.entries()) try {
+        const bmp = await createImageBitmap(f), z = Math.min(1, most / (shape === 'icon' ? Math.min(bmp.width, bmp.height) : Math.max(bmp.width, bmp.height))), c = document.createElement('canvas');     // phone photos are far bigger than the screen needs
+        c.width = Math.max(1, Math.round(bmp.width * z)); c.height = Math.max(1, Math.round(bmp.height * z)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        const blob = await new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(Error('empty')), 'image/webp', .85)), k = many ? `art:${theme}:scene:${Date.now()}-${String(n).padStart(2, '0')}` : slotKey(slot);
+        await save('meta', meta, k, blob); if (!many && meta.has('set:' + k)) await save('meta', meta, 'set:' + k); showArt(k, blob);
+      } catch { bad++; }
+      applyArt(); render(); if (bad) alert(`${plural(bad, 'picture')} could not be used. Try a JPG or PNG.`);
+    });
+    i.click();
+  },
+  async noArt(b) { const k = b.dataset.k; if (!confirm('Remove this picture from the theme?')) return; showArt(k); const done = [save('meta', meta, k), save('meta', meta, 'set:' + k)]; applyArt(); const y = scrollY; render(); scrollTo(0, y); await Promise.all(done); },
+  async noArts() { if (!confirm(`Remove all your pictures from ${THEMES[theme][0]}?`)) return; const done = artKeys('').flatMap(k => { showArt(k); return [save('meta', meta, k), save('meta', meta, 'set:' + k)]; }); applyArt(); render(); await Promise.all(done); },
   menu: b => cardMenu(b.dataset.g),
   filter(b) { filter = b.dataset.k; render(); },
   async saveCard(b) {

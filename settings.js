@@ -1,7 +1,7 @@
 'use strict';
 // Every setting once: its panel, kind, default and limits. The panels, the saved values and a loaded backup all use this list.
 const PANELS = {
-  look: ['Look', 'Themes, your own pictures, text size, light or dark'], reviews: ['Daily reviews', 'How many cards a day and in which order'],
+  look: ['Look', 'Themes, your own pictures for every part, text size, light or dark'], reviews: ['Daily reviews', 'How many cards a day and in which order'],
   spacing: ['Spacing', 'When cards come back: FSRS, steps, longest wait'], hard: ['Difficult cards', 'What happens to cards you keep forgetting'],
   solving: ['While solving', 'Buttons, timer, swipes, screen'], data: ['Cards and backup', 'Load, add, back up, delete'],
 };

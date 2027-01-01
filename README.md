@@ -47,7 +47,7 @@ Not included: syncing between devices and opening Anki's own `.apkg` files. Use 
 
 ## Themes
 
-Tap **Theme** on the Today page: **Scrubs** (calm green), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app. You can also add your own pictures as backgrounds and as the character of a theme. With several backgrounds, every subject gets its own. They stay on your device.
+Tap **Theme** on the Today page: **Earth** (clay, sand and olive), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
 
 ## Keep your progress safe
 
