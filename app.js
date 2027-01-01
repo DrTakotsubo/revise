@@ -84,16 +84,39 @@ function isPack(p) {
 const IMAGES = { UklGR: 'image/webp', '/9j/': 'image/jpeg', iVBOR: 'image/png' }, imageType = b64 => isText(b64) && IMAGES[Object.keys(IMAGES).find(k => b64.startsWith(k))];
 const hasPics = p => (p.pics === undefined || Array.isArray(p.pics) && p.pics.every(c => isObject(c) && isText(c.name) && Array.isArray(c.q) && c.q.every(isCard))) && (p.media === undefined || isObject(p.media) && Object.entries(p.media).every(([n, b]) => n.startsWith(p.subject + '/') && imageType(b)));
 const isBackup = p => p.v === 1 && Number.isFinite(p.at) && isObject(p.states) && Object.entries(p.states).every(([g, s]) => isId(g) && isObject(s) && Object.values(s).every(Number.isFinite))
-  && (p.mine === undefined || isObject(p.mine) && Object.entries(p.mine).every(([g, m]) => isId(g) && isObject(m) && [m.f, m.b, m.s].every(isText)))
+  && (p.mine === undefined || isMine(p.mine))
   && (p.log === undefined || Array.isArray(p.log) && p.log.every(x => Array.isArray(x) && x.length === 6 && isId(x[1]) && x.every((v, i) => i === 1 || Number.isFinite(v))));
 
+async function storePack(pack, files) {       // cards and pictures of one subject, all or nothing
+  const t = db.transaction(['packs', 'media'], 'readwrite'), m = t.objectStore('media'), done = finished(t);
+  t.objectStore('packs').put(pack, pack.subject); m.delete(IDBKeyRange.bound(pack.subject + '/', pack.subject + '/\uffff')); files.forEach(([n, b]) => m.put(b, n)); await done;
+  packs.set(pack.subject, pack);
+}
+// One file with many subjects: "REVISE1 <bytes of the index>\n", the index, then each subject's cards and pictures. It is read piece by piece, so a phone never holds all of it.
+const MAGIC = 'REVISE1 ', PICTURE = [['image/webp', 'RIFF'], ['image/jpeg', '\xff\xd8\xff'], ['image/png', '\x89PNG']];
+const isMine = x => isObject(x) && Object.entries(x).every(([g, m]) => isId(g) && isObject(m) && [m.f, m.b, m.s].every(isText));
+async function loadBundle(file, line) {
+  const size = +line.slice(MAGIC.length), from = line.length + 1, whole = n => Number.isInteger(n) && n > 0; let index; try { index = JSON.parse(await file.slice(from, from + size).text()); } catch { }
+  if (!isObject(index) || index.kind !== 'bundle' || index.v !== 1 || !Array.isArray(index.packs) || !index.packs.every(p => isObject(p) && isText(p.subject) && whole(p.size) && Array.isArray(p.media) && p.media.every(m => Array.isArray(m) && isText(m[0]) && m[0].startsWith(p.subject + '/') && whole(m[1])))) throw Error('The file is damaged.');
+  const total = index.packs.reduce((n, p) => n + p.size + p.media.reduce((k, m) => k + m[1], 0), from + size); if (total !== file.size) throw Error('The file is not complete. Copy or download it again.');
+  let at = from + size;
+  for (const [i, p] of index.packs.entries()) {
+    $app.innerHTML = `<div class="hi big">${buddy()}</div><h1>Loading ${i + 1} of ${index.packs.length}</h1><p class="soft">${esc(p.subject)}</p>${meter(at, total)}`;
+    let pack; try { pack = JSON.parse(await file.slice(at, at + p.size).text()); } catch { } at += p.size;
+    if (!isObject(pack) || pack.kind !== 'cards' || pack.subject !== p.subject || !isPack(pack) || !hasPics(pack)) throw Error(`The cards of ${p.subject} are damaged.`);
+    const bytes = await file.slice(at, at + p.media.reduce((n, m) => n + m[1], 0)).arrayBuffer(); let k = 0;
+    const files = p.media.map(([name, n]) => { const b = new Uint8Array(bytes, k, n), type = PICTURE.find(([, magic]) => [...magic].every((c, j) => b[j] === c.charCodeAt(0))); k += n; if (!type) throw Error(`A picture of ${p.subject} is damaged.`); return [name, new Blob([b], { type: type[0] })]; });
+    at += bytes.byteLength; delete pack.media; await storePack(pack, files);
+  }
+  if (isMine(index.mine)) for (const [g, m] of Object.entries(index.mine)) if (!mine.has(g)) await save('mine', mine, g, { f: m.f, b: m.b, s: m.s });
+  topics.clear(); allCards(); navigator.storage?.persist?.().catch(() => {}); go('#/subjects'); render(); toast(`${plural(index.packs.length, 'subject')} loaded`);
+}
 async function load(file) {
+  const start = file.slice ? await file.slice(0, 40).text() : ''; if (start.startsWith(MAGIC)) return loadBundle(file, start.split('\n')[0]);
   let p; try { p = JSON.parse(await file.text()); } catch { p = null; }
   if (isObject(p) && p.kind === 'cards' && isPack(p) && hasPics(p)) {
     const { media = {}, ...pack } = p, files = Object.entries(media).map(([n, b]) => [n, new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: imageType(b) })]);
-    const t = db.transaction(['packs', 'media'], 'readwrite'), m = t.objectStore('media'), done = finished(t);
-    t.objectStore('packs').put(pack, p.subject); m.delete(IDBKeyRange.bound(p.subject + '/', p.subject + '/\uffff')); files.forEach(([n, b]) => m.put(b, n)); await done;
-    packs.set(p.subject, pack); topics.clear(); allCards();
+    await storePack(pack, files); topics.clear(); allCards();
     navigator.storage?.persist?.().catch(() => {});
     go('#/s/' + key(p.subject));
   } else if (isObject(p) && p.kind === 'backup' && isBackup(p)) {
@@ -107,14 +130,18 @@ async function load(file) {
   } else alert(`${file.name || 'This'} is not a card file or a backup from this app. It was skipped.`);
 }
 
+async function giveFile(file) {        // the phone's share window, else a download; false if the user closed the window
+  let shared = false;
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') return false; }
+  }
+  if (!shared) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  return true;
+}
 async function backup() {
   const now = Date.now(), d = new Date(now), name = `revise-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
   const file = new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states), mine: Object.fromEntries(mine), log, settings: set })], name, { type: 'text/plain' });   // .txt: Android does not share .json
-  let shared = false;
-  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') return; }
-  }
-  if (!shared) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  if (!await giveFile(file)) return;
   await save('meta', meta, 'backup', now); render();
 }
 
@@ -306,7 +333,8 @@ function chapter(p, i) {
     [...byTopic(c)].map(([t, qs]) => `<h2>${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<a class="row q" href="#/q/${k}/${i}/${q[0]}"><span class="tick ${on ? 'on' : ''}" role="img" aria-label="${on ? 'solved' : 'not solved'}">${on ? '✓' : ''}</span><span>${q[1]}</span></a>`; }).join('')}</div>`).join('');
 }
 
-const looks = () => `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
+const looks = () => `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}" data-palette="${set.palette}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
+  ${theme === 'scrub' ? `<h2>Colours of Earth</h2><div class="palettes" role="radiogroup" aria-label="Colours">${Object.entries(SETTINGS.palette.o).map(([k, n]) => `<button role="radio" aria-checked="${k === set.palette}" data-do="palette" data-k="${k}" data-theme="scrub" data-palette="${k}"><span class="dabs" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${n}</button>`).join('')}</div>` : ''}
   <a class="btn wide go" href="#/pics">Choose your own pictures for ${THEMES[theme][0]}</a>`;
 
 // ---------- search ----------
@@ -451,6 +479,7 @@ const ACTIONS = {
     d.addEventListener('click', () => d.close()); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
   },
   theme(b) { useTheme(b.dataset.t); render(); $app.querySelector('[aria-checked=true]').focus({ preventScroll: true }); },
+  palette(b) { set.palette = b.dataset.k; applySettings(); const y = scrollY; render(); scrollTo(0, y); $app.querySelector('.palettes [aria-checked=true]').focus({ preventScroll: true }); },
   file: () => $file.click(), backup,
   demo(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.querySelector('small').textContent = on ? 'Added to daily reviews (only an example)' : ''; },
   show() { open = true; render(); },
@@ -513,7 +542,7 @@ $file.addEventListener('change', async () => {
   const files = [...$file.files]; $file.value = '';
   for (const [i, f] of files.entries()) {
     if (files.length > 1) $app.innerHTML = `<div class="hi big">${buddy()}</div><h1>Loading ${i + 1} of ${files.length}</h1><p class="soft">${esc(f.name)}</p>`;
-    try { await load(f); } catch (e) { alert(`${f.name} could not be saved on this device.\n${e}`); }
+    try { await load(f); } catch (e) { alert(`${f.name} could not be loaded completely.\n${e.name === 'QuotaExceededError' ? 'There is not enough free space on this device.' : e.message || e}`); topics.clear(); allCards(); render(); }
   }
   if (files.length > 1) { go('#/subjects'); render(); }
 });

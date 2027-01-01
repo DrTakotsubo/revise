@@ -47,7 +47,7 @@ Not included: syncing between devices and opening Anki's own `.apkg` files. Use 
 
 ## Themes
 
-Tap **Theme** on the Today page: **Earth** (clay, sand and olive), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
+Tap **Theme** on the Today page: **Earth** (six earthy palettes), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
 
 ## Keep your progress safe
 
@@ -70,6 +70,8 @@ Your progress is only on your device. Under **Settings > Cards and backup**, pre
 | Esc | close |
 
 ## Card files
+
+To move all your cards at once, use **Settings > Cards and backup > Export all cards**. It makes one file, `All subjects.revise`, which **Load card files** reads on another device. It holds no progress; use a backup for that.
 
 A card file is JSON. Please load only cards you are allowed to use, and do not add card files to this project.
 

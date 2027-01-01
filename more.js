@@ -145,7 +145,7 @@ function settingsPage(panel) {
   if (!Object.hasOwn(PANELS, panel)) return (packs.size ? '' : up('#/', 'Start')) + title('Settings') + `<div class="list">${Object.entries(PANELS).map(([k, [n, text]]) => `<a class="row" href="#/set/${k}"><b>${n}</b><span class="count" aria-hidden="true">›</span><small>${text}</small></a>`).join('')}</div><h2>Help</h2>${helpLink()}<h2>Reset</h2><button class="wide" data-do="resetSettings">Put all settings back to standard</button>`;
   const at = meta.get('backup'), items = Object.keys(SETTINGS).filter(k => SETTINGS[k].p === panel).map(setting).join('');
   return up('#/set', 'Settings') + title(PANELS[panel][0]) + (panel === 'look' ? '<h2>Theme</h2>' + looks() + '<h2>Display</h2>' : '') +
-    (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>` : '') + `<div class="list sets">${items}</div>` +
+    (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>${packs.size ? `<h2>All cards in one file</h2><p class="soft">All ${plural(packs.size, 'subject')} with pictures and your own cards, without your progress. Load it on another device with the button above.</p><button class="wide" data-do="exportAll">Export all cards</button>` : ''}` : '') + `<div class="list sets">${items}</div>` +
     (panel === 'data' ? `<h2>Subjects on this device</h2>${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<div class="set"><span>${esc(s)}</span><button data-do="dropSubject" data-s="${esc(s)}" aria-label="Delete ${esc(s)}">Delete</button></div>`).join('')}</div><p class="soft">Deleting a subject frees space. Your progress in it stays and returns when you load its file again.</p>` : '<p class="soft">None yet.</p>'}<h2>Start from zero</h2><button class="wide" data-do="resetProgress">Delete all my progress</button>` : '');
 }
 
@@ -217,6 +217,18 @@ Object.assign(ACTIONS, {
   async moreNew() { const n = +document.getElementById('c-more').value, old = meta.get('extra'); if (!(Number.isInteger(n) && n > 0 && n < 1000)) return toast('Please write a number from 1 to 999.'); await save('meta', meta, 'extra', { day: today_(), n: n + (old?.day === today_() ? old.n : 0) }); go('#/r'); },
   plan(b) { const k = b.dataset.k, [name, , kind, pick, keep] = PLANS[k], x = document.getElementById('c-' + k)?.value, list = pick(kind === 'days' ? Math.max(1, +x || 1) : x); if (!list.length) return toast('There are no cards for this right now.'); session = { name, list, n: list.length, save: keep }; go('#/x'); },
   resetSettings() { if (!confirm('Put all settings back to standard? Your cards and progress stay.')) return; set = cleanSettings(); applySettings(); render(); },
+  async exportAll(b) {
+    b.disabled = true; const old = b.textContent, index = [], parts = [];
+    try {
+      for (const s of [...packs.keys()].sort()) {
+        b.textContent = `Collecting ${s}…`; const text = new Blob([JSON.stringify(packs.get(s))]), range = IDBKeyRange.bound(s + '/', s + '/\uffff'), store = db.transaction('media').objectStore('media'), [names, blobs] = await Promise.all([req(store.getAllKeys(range)), req(store.getAll(range))]);
+        index.push({ subject: s, size: text.size, media: names.map((n, i) => [n, blobs[i].size]) }); parts.push(text, ...blobs);
+      }
+      const head = new Blob([JSON.stringify({ kind: 'bundle', v: 1, packs: index, mine: Object.fromEntries(mine) })]);
+      await giveFile(new File([`${MAGIC}${head.size}\n`, head, ...parts], 'All subjects.revise', { type: 'application/octet-stream' }));
+    } catch (e) { alert('The file could not be made.\n' + e); }
+    b.disabled = false; b.textContent = old;
+  },
   async resetProgress() {
     if (!confirm(`Delete all progress: ${plural(states.size, 'card')} and ${plural(log.length, 'answer')}? This cannot be undone. Save a backup first if you are not sure.`)) return;
     const t = db.transaction(['states', 'log'], 'readwrite'), done = finished(t); t.objectStore('states').clear(); t.objectStore('log').clear(); await done; states.clear(); log = []; past.length = 0; session = null; render(); toast('All progress deleted');

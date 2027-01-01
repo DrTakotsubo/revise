@@ -6,6 +6,7 @@ const PANELS = {
   solving: ['While solving', 'Buttons, timer, swipes, screen'], data: ['Cards and backup', 'Load, add, back up, delete'],
 };
 const SETTINGS = {
+  palette: { p: 'theme', t: 'pick', d: 'clay', o: { clay: 'Clay and olive', forest: 'Forest floor', desert: 'Desert dusk', coffee: 'Coffee', stone: 'River stone', harvest: 'Harvest' }, n: 'Colours of Earth' },       // chosen under the theme, not in a panel
   mode: { p: 'look', t: 'pick', d: 'auto', o: { auto: 'Same as my device', light: 'Always light', dark: 'Always dark' }, n: 'Light or dark' },
   size: { p: 'look', t: 'slide', d: 100, min: 80, max: 150, step: 5, u: '%', n: 'Text size' },
   font: { p: 'look', t: 'pick', d: 'theme', o: { theme: 'From the theme', plain: 'Plain', serif: 'Serif', round: 'Rounded' }, n: 'Letters on the cards' },
@@ -51,7 +52,7 @@ const isDark = () => set.mode === 'dark' || set.mode === 'auto' && matchMedia('(
 function applySettings() {
   try { localStorage.settings = JSON.stringify(set); } catch { }
   configure({ retention: set.retention / 100, steps: parseSteps(set.steps), resteps: parseSteps(set.resteps), maxIvl: set.maxIvl, dayStart: set.dayStart, weights: set.weights ? parseWeights(set.weights) : null });
-  const h = document.documentElement; h.style.fontSize = set.size + '%'; h.dataset.mode = isDark() ? 'dark' : 'light'; h.dataset.font = set.font;
+  const h = document.documentElement; h.style.fontSize = set.size + '%'; h.dataset.mode = isDark() ? 'dark' : 'light'; h.dataset.font = set.font; h.dataset.palette = set.palette;
   for (const k of ['center', 'buddy', 'motion']) h.toggleAttribute('data-' + k, set[k]);
   document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = getComputedStyle(h).getPropertyValue('--bg').trim(); });
 }
