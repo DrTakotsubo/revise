@@ -3,19 +3,23 @@
 const THEMES = { scrub: ['Scrubs', 'Calm green and a yellow highlighter'], meadow: ['Meadow', 'Hand-drawn hills, big skies and paper'], web: ['Web City', 'Comic book red and blue, night rooftops'] };
 let theme = 'scrub';
 try { if (Object.hasOwn(THEMES, localStorage.theme)) theme = localStorage.theme; } catch { }
-function useTheme(t) {
-  theme = t; document.documentElement.dataset.theme = t; try { localStorage.theme = t; } catch { }
-  document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); });
-}
-// Pictures the user chose for a theme. They are kept only on this device ('art:<theme>:<scene or buddy>' in the meta store).
+function useTheme(t) { theme = t; document.documentElement.dataset.theme = t; try { localStorage.theme = t; } catch { } applySettings(); }
+// Pictures the user chose for a theme. They are kept only on this device ('art:<theme>:buddy' and 'art:<theme>:scene…' in the meta store).
 const art = new Map();
 function showArt(k, blob) { if (art.has(k)) URL.revokeObjectURL(art.get(k)); blob ? art.set(k, URL.createObjectURL(blob)) : art.delete(k); }
-const ownArt = (kind, t, cls) => art.has(`art:${t}:${kind}`) ? `<img class="${cls} own" src="${art.get(`art:${t}:${kind}`)}" alt="">` : '';
-useTheme(theme); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => useTheme(theme));
-const NEW_A_DAY = 25, AHEAD = 20 * MIN;       // a card in its 10-minute wait is shown early when nothing else is left
+const artKeys = (kind, t = theme) => [...art.keys()].filter(k => k.startsWith(`art:${t}:${kind}`)).sort();
+const hash = x => [...String(x)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+function ownArt(kind, t, cls, seed = '') {       // each subject gets its own picture from the set
+  const list = artKeys(kind, t), at = typeof seed === 'number' ? seed : hash(seed);
+  return list.length ? `<img class="${cls} own" src="${art.get(list[at % list.length])}" alt="">` : '';
+}
+useTheme(theme);
 const $app = document.getElementById('app'), $file = document.getElementById('file');
-const packs = new Map(), states = new Map(), cards = new Map(), meta = new Map();   // subject: pack, guid: state, guid: [front, back, subject]
-let db, open = false, cur = null, last = null, shownAt = 0;
+const packs = new Map(), states = new Map(), cards = new Map(), meta = new Map(), mine = new Map();   // mine: cards the user wrote or changed {f, b, s} as plain text
+let log = [];        // every answer in the reviews: [time, guid, button, kind (0 learning, 1 repeat), milliseconds, wait before it in days]
+// subject: pack, guid: state, guid: [front, back, subject]
+let db, open = false, cur = null, shownAt = 0, session = null;
+const past = [];     // for Undo
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -25,15 +29,16 @@ const key = s => encodeURIComponent(s);
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const finished = t => new Promise((ok, no) => { t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); });
 async function openDb() {
-  const r = indexedDB.open('revise', 2);
-  r.onupgradeneeded = () => ['packs', 'states', 'meta', 'media'].forEach(n => r.result.objectStoreNames.contains(n) || r.result.createObjectStore(n));     // 2: pictures
+  const r = indexedDB.open('revise', 3);
+  r.onupgradeneeded = () => ['packs', 'states', 'meta', 'media', 'mine', 'log'].forEach(n => r.result.objectStoreNames.contains(n) || r.result.createObjectStore(n));     // 2: pictures, 3: own cards and answers
   r.onblocked = () => { $app.textContent = 'Revise is open in another tab. Close that tab to go on.'; };
   db = await req(r); db.onversionchange = () => db.close();
-  for (const [name, map] of [['packs', packs], ['states', states], ['meta', meta]]) {
+  for (const [name, map] of [['packs', packs], ['states', states], ['meta', meta], ['mine', mine]]) {
     const s = db.transaction(name).objectStore(name), [k, v] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
     k.forEach((x, i) => map.set(x, v[i]));
   }
-  packs.forEach(addCards);
+  log = await req(db.transaction('log').objectStore('log').getAll());
+  allCards();
   meta.forEach((v, k) => { if (k.startsWith('art:')) showArt(k, v); });
 }
 async function save(store, map, k, v) {
@@ -47,6 +52,12 @@ async function save(store, map, k, v) {
 const setState = (g, v) => save('states', states, g, v);
 function addCards(p) { Object.entries(p.facts).forEach(([g, c]) => cards.set(g, [...c, p.subject])); [...p.looks, ...allPics(p)].forEach(([g, f, b]) => cards.set(g, [f, b, p.subject])); }
 
+const html = text => esc(text.trim()).replace(/\n/g, '<br>');
+function allCards() {
+  cards.clear(); index = null; packs.forEach(addCards);
+  mine.forEach((m, g) => { const old = cards.get(g), at = old ? old[1].lastIndexOf('<br><small>') : -1; cards.set(g, [html(m.f), html(m.b) + (at < 0 ? '' : old[1].slice(at)), m.s]); });
+}
+
 // ---------- loading files ----------
 const isText = x => typeof x === 'string', isId = x => isText(x) && /^\w{1,60}$/.test(x);
 const isCard = c => Array.isArray(c) && isId(c[0]) && isText(c[1]) && isText(c[2]);
@@ -57,7 +68,9 @@ function isPack(p) {
 }
 const IMAGES = { UklGR: 'image/webp', '/9j/': 'image/jpeg', iVBOR: 'image/png' }, imageType = b64 => isText(b64) && IMAGES[Object.keys(IMAGES).find(k => b64.startsWith(k))];
 const hasPics = p => (p.pics === undefined || Array.isArray(p.pics) && p.pics.every(c => isObject(c) && isText(c.name) && Array.isArray(c.q) && c.q.every(isCard))) && (p.media === undefined || isObject(p.media) && Object.entries(p.media).every(([n, b]) => n.startsWith(p.subject + '/') && imageType(b)));
-const isBackup = p => p.v === 1 && Number.isFinite(p.at) && isObject(p.states) && Object.entries(p.states).every(([g, s]) => isId(g) && isObject(s) && Object.values(s).every(Number.isFinite));
+const isBackup = p => p.v === 1 && Number.isFinite(p.at) && isObject(p.states) && Object.entries(p.states).every(([g, s]) => isId(g) && isObject(s) && Object.values(s).every(Number.isFinite))
+  && (p.mine === undefined || isObject(p.mine) && Object.entries(p.mine).every(([g, m]) => isId(g) && isObject(m) && [m.f, m.b, m.s].every(isText)))
+  && (p.log === undefined || Array.isArray(p.log) && p.log.every(x => Array.isArray(x) && x.length === 6 && isId(x[1]) && x.every((v, i) => i === 1 || Number.isFinite(v))));
 
 async function load(file) {
   let p; try { p = JSON.parse(await file.text()); } catch { p = null; }
@@ -65,20 +78,23 @@ async function load(file) {
     const { media = {}, ...pack } = p, files = Object.entries(media).map(([n, b]) => [n, new Blob([Uint8Array.from(atob(b), c => c.charCodeAt(0))], { type: imageType(b) })]);
     const t = db.transaction(['packs', 'media'], 'readwrite'), m = t.objectStore('media'), done = finished(t);
     t.objectStore('packs').put(pack, p.subject); m.delete(IDBKeyRange.bound(p.subject + '/', p.subject + '/\uffff')); files.forEach(([n, b]) => m.put(b, n)); await done;
-    packs.set(p.subject, pack); index = null; topics.clear(); cards.clear(); packs.forEach(addCards);
+    packs.set(p.subject, pack); topics.clear(); allCards();
     navigator.storage?.persist?.().catch(() => {});
     go('#/s/' + key(p.subject));
   } else if (isObject(p) && p.kind === 'backup' && isBackup(p)) {
     const n = Object.keys(p.states).length;
     if (!confirm(`Backup of ${new Date(p.at).toLocaleDateString()} with ${plural(n, 'card')}. It replaces the progress on this phone (${plural(states.size, 'card')}). Continue?`)) return;
-    const t = db.transaction('states', 'readwrite'), s = t.objectStore('states'); s.clear(); Object.entries(p.states).forEach(([g, v]) => s.put(v, g)); await finished(t);
-    states.clear(); Object.entries(p.states).forEach(([g, v]) => states.set(g, v)); last = cur = null; go('#/');
+    const t = db.transaction(['states', 'mine', 'log'], 'readwrite'), done = finished(t), log2 = p.log || [];
+    for (const [name, map, from] of [['states', states, p.states], ['mine', mine, p.mine || {}]]) { const s = t.objectStore(name); s.clear(); map.clear(); Object.entries(from).forEach(([g, v]) => { s.put(v, g); map.set(g, v); }); }
+    const l = t.objectStore('log'); l.clear(); log2.forEach(x => l.put(x, x[0])); await done; log = log2;
+    if (p.settings) { set = cleanSettings(p.settings); applySettings(); }
+    allCards(); past.length = 0; cur = null; go('#/');
   } else alert(`${file.name || 'This'} is not a card file or a backup from this app. It was skipped.`);
 }
 
 async function backup() {
   const now = Date.now(), d = new Date(now), name = `revise-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
-  const file = new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states) })], name, { type: 'text/plain' });   // .txt: Android does not share .json
+  const file = new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states), mine: Object.fromEntries(mine), log, settings: set })], name, { type: 'text/plain' });   // .txt: Android does not share .json
   let shared = false;
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') return; }
@@ -88,36 +104,44 @@ async function backup() {
 }
 
 // ---------- what is due ----------
-const inReviews = s => s.on !== undefined;
-function due(now = Date.now()) {
-  const today = dayOf(now), out = { soon: [], wait: [], reviews: [], fresh: [], started: 0 };
+const inReviews = s => s?.on !== undefined, isSolved = s => !!s && (s.on !== undefined || s.done !== undefined), subjectOf = g => cards.get(g)?.[2];
+const resting = (s, today) => s.susp || s.bury === today;      // suspended, or hidden until tomorrow
+const flagOnly = s => s?.flag ? { flag: s.flag } : undefined;
+function answersOn(day) { const out = []; for (let i = log.length - 1; i >= 0 && dayOf(log[i][0]) >= day; i--) if (dayOf(log[i][0]) === day) out.push(log[i]); return out; }
+function due(now = Date.now(), only) {
+  const today = dayOf(now), out = { soon: [], wait: [], reviews: [], fresh: [], started: 0 }, extra = meta.get('extra');
   for (const [g, s] of states) {
     if (!inReviews(s)) continue;
     if (s.first === today) out.started++;
-    if (!cards.has(g)) continue;
+    if (!cards.has(g) || resting(s, today) || only && subjectOf(g) !== only) continue;
     if (s.first === undefined) out.fresh.push(g);
     else if (s.step >= 0) (s.due <= now ? out.soon : out.wait).push(g);
     else if (s.due <= today) out.reviews.push(g);
   }
-  out.left = Math.min(out.fresh.length, Math.max(0, NEW_A_DAY - out.started));
+  out.left = Math.min(out.fresh.length, Math.max(0, set.newDay + (extra?.day === today ? extra.n : 0) - out.started));
+  out.repeat = Math.min(out.reviews.length, Math.max(0, set.maxDay - (set.maxDay < 9999 ? answersOn(today).filter(x => x[3] === 1).length : 0)));
+  out.n = out.soon.length + out.wait.length + out.repeat + out.left;
   return out;
 }
-const pickOne = a => a[Math.floor(Math.random() * a.length)];
-function nextCard() {
-  const now = Date.now(), q = due(now), soonest = a => a.reduce((x, y) => states.get(x).due <= states.get(y).due ? x : y);
-  if (q.soon.length) return soonest(q.soon);
-  const n = q.reviews.length + q.left;
-  if (n) return Math.random() * n < q.left ? pickOne(q.fresh) : pickOne(q.reviews);     // new and old, all subjects mixed
-  const ahead = q.wait.filter(g => states.get(g).due <= now + AHEAD);
-  return ahead.length ? soonest(ahead) : null;
+const pickOne = a => a[Math.floor(Math.random() * a.length)], best = (a, f) => a.reduce((x, y) => f(states.get(x)) <= f(states.get(y)) ? x : y);
+function nextCard(only) {
+  const now = Date.now(), today = dayOf(now), q = due(now, only);
+  if (q.soon.length) return best(q.soon, s => s.due);
+  const fresh = () => set.newOrder === 'random' ? pickOne(q.fresh) : best(q.fresh, s => set.newOrder === 'oldest' ? s.on : -s.on);
+  const repeat = () => ({ random: () => pickOne(q.reviews), due: () => best(q.reviews, s => s.due), hard: () => best(q.reviews, s => -s.d), risk: () => best(q.reviews, s => recall(s.s, today - s.last)) })[set.revOrder]();
+  if (q.repeat && q.left) return (set.mix === 'mix' ? Math.random() * (q.repeat + q.left) < q.left : set.mix === 'before') ? fresh() : repeat();
+  if (q.repeat) return repeat(); if (q.left) return fresh();
+  const ahead = q.wait.filter(g => states.get(g).due <= now + set.ahead * MIN);
+  return ahead.length ? best(ahead, s => s.due) : null;
 }
-const solved = list => list.filter(q => states.has(q[0])).length;
+const solved = list => list.filter(q => isSolved(states.get(q[0]))).length;
 const allQuestions = p => p.chapters.flatMap(c => c.q), allPics = p => (p.pics || []).flatMap(c => c.q);
 const doneToday = () => { const t = dayOf(Date.now()); return [...states.values()].filter(s => s.last === t || s.done && dayOf(s.done) === t).length; };
 
 // ---------- looks: the little card, subject colours and icons ----------
 // mood: hello, happy or sleepy
 function buddy(mood = 'hello', t = theme) {
+  if (!set.buddy) return '';
   const own = ownArt('buddy', t, 'buddy'); if (own) return own;
   const extra = { scrub: '', meadow: '<path d="M66 13C64 3 72-5 84-6c0 11-7 19-18 19zM66 13L78 0" class="leaf"/>', web: '<path d="M62 14V-60" class="thread"/><path d="M29 47q16-9 33 0 17-10 35-3-1 14-16 15-11 0-18-7-6 9-18 10-14 0-16-15z" class="mask"/>' }[t];
   const eyes = { hello: '<g class="blink"><circle cx="47" cy="52" r="4.5"/><circle cx="75" cy="50" r="4.5"/></g>', happy: '<path d="M41 54q6-9 12 0M69 52q6-9 12 0" class="l"/>', sleepy: '<path d="M41 52q6 6 12 0M69 50q6 6 12 0" class="l"/>' }[mood];
@@ -169,14 +193,14 @@ const SCENES = {
     <g class="lit">${range(26, i => `<path d="M${[10, 24, 56, 70, 122, 136, 148, 204, 218, 282, 296, 352, 372][i % 13]} ${(i < 13 ? 206 : 222) + (i * 5) % 9}h6v8h-6z"/>`)}</g>
     <g class="webline">${[0, 18, 36, 54, 72, 90].map(a => `<path d="M400 0L${400 - 190 * Math.cos(a * Math.PI / 180)} ${190 * Math.sin(a * Math.PI / 180)}"/>`).join('')}${[40, 75, 112, 150].map(d => `<path d="M${range(6, i => { const p = (a, q) => `${(400 - q * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(q * Math.sin(a * Math.PI / 180)).toFixed(1)}`; return i ? `Q${p(i * 18 - 9, d * .86)} ${p(i * 18, d)}` : p(0, d); })}"/>`).join('')}</g>`,
 };
-const scene = (t = theme, cls = '') => ownArt('scene', t, 'scene') || (SCENES[t] ? `<svg class="scene sc-${t} ${cls}" viewBox="0 0 400 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${SCENES[t]()}</svg>` : '');
-const banner = () => { const x = scene(); return x ? `<div class="banner">${x}</div>` : ''; };
+const scene = (t = theme, cls = '', seed = dayOf(Date.now())) => ownArt('scene', t, 'scene', seed) || (SCENES[t] ? `<svg class="scene sc-${t} ${cls}" viewBox="0 0 400 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${SCENES[t]()}</svg>` : '');
+const banner = seed => { const x = scene(theme, '', seed); return x ? `<div class="banner">${x}</div>` : ''; };
 
-const confetti = () => `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i * 13) % 10};--c:${i % 4}"></i>`).join('')}</div>`;
+const confetti = () => !set.confetti ? '' : `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i * 13) % 10};--c:${i % 4}"></i>`).join('')}</div>`;
 
 // ---------- pages ----------
-const ICONS = { today: '<path d="M4 5h16v15H4zM4 10h16M9 3v4M15 3v4"/>', subjects: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', progress: '<path d="M5 20V11M12 20V4M19 20v-6"/>' };
-const TABS = [['', 'Today', 'today'], ['subjects', 'Subjects', 'subjects'], ['find', 'Search', 'search'], ['progress', 'Progress', 'progress']];
+const ICONS = { today: '<path d="M4 5h16v15H4zM4 10h16M9 3v4M15 3v4"/>', subjects: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', progress: '<path d="M5 20V11M12 20V4M19 20v-6"/>', settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"/>' };
+const TABS = [['', 'Today', 'today'], ['subjects', 'Subjects', 'subjects'], ['find', 'Search', 'search'], ['progress', 'Progress', 'progress'], ['set', 'Settings', 'settings']];
 const tabs = page => TABS.map(([to, name, icon]) => `<a href="#/${to}" ${to === page ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>${name}</a>`).join('');
 const bar = inner => `<div class="bar"><div>${inner}</div></div>`;
 const loadBtn = (text, cls = '') => `<button class="wide ${cls}" data-do="file">${text}</button>`;
@@ -191,7 +215,7 @@ function topic(q) {
   return topics.get(q[0]);
 }
 const byTopic = c => { const m = new Map(); c.q.forEach(q => m.set(topic(q), [...(m.get(topic(q)) || []), q])); return m; };
-const missedIn = list => new Set(list.flatMap(q => q[3]).filter(g => states.has(g))).size;
+const missedIn = list => new Set(list.flatMap(q => q[3]).filter(g => inReviews(states.get(g)))).size;
 const missedTag = n => n ? `<span class="mark num">${n} missed</span>` : '';
 const title = (h, sub = '') => `<h1>${h}</h1>${sub ? `<p class="soft">${sub}</p>` : ''}`;
 const up = (href, text) => `<a class="btn plain" style="margin-left:-.5rem" href="${href}">‹ ${esc(text)}</a>`;
@@ -214,12 +238,13 @@ function help() {
       <p>A marked fact joins your daily reviews. The facts you knew stay away, so your pile stays small. Tapped by mistake? Tap it again.</p>`)}
     ${step(3, 'Do your daily reviews', `<p>Missed facts come back one by one, just before you would forget them. Be honest with the buttons:</p>
       <div class="list">${rate.map(([c, t, a, b]) => `<div class="how"><span class="rate ${c}">${t}</span><span>${a}<small>${b}</small></span></div>`).join('')}</div>
-      <p>Each button shows when the card comes back. You get at most ${NEW_A_DAY} new facts a day. The rest wait for the next days.</p>`)}
+      <p>Each button shows when the card comes back. You get at most ${set.newDay} new facts a day, which you can change in Settings. The rest wait for the next days.</p>`)}
     ${step(4, 'Pictures and lookalikes', '<p>At the bottom of a subject you find the <b>Picture quiz</b> (what does this show?) and <b>Lookalikes</b> (conditions that are easy to mix up). <b>Knew it</b> puts the card away. <b>Did not know</b> sends it to your daily reviews. Tap a picture to make it bigger.</p>')}
     ${step(5, 'A good study day', '<ol><li><b>Reviews first</b>, while you are fresh. Try not to skip them: they pile up.</li><li><b>Read a chapter</b> in your notes.</li><li><b>Solve its section questions</b> the same day, and mark what you missed.</li><li><b>A few pictures or lookalikes</b> if you have time left.</li></ol><p>See <b>Most missed topics</b> under Progress to decide what to read again.</p>')}
-    ${step(6, 'Keep your progress safe', `<p>Your progress is only on this device. Under <b>Progress</b>, press <b>Save a backup</b> once a week and keep the file somewhere else. Clearing the browser’s data or losing the phone deletes everything without it.</p><p>On a new phone, load the card files first, then the backup.</p>`)}
+    ${step(6, 'Keep your progress safe', `<p>Your progress is only on this device. Under <b>Settings > Cards and backup</b>, press <b>Save a backup</b> once a week and keep the file somewhere else. Clearing the browser’s data or losing the phone deletes everything without it.</p><p>On a new phone, load the card files first, then the backup.</p>`)}
     ${step(7, 'Add a subject', '<p>Under <b>Subjects</b>, press <b>Load card files</b>. You can choose several at once. A newer file for the same subject replaces the old cards and keeps your progress. After loading, everything works without internet.</p>')}
-    <section class="step keys"><h2>Keys on a laptop</h2><p><b>Space</b> show answer or go on · <b>1–4</b> rate a review · <b>1–9</b> mark a fact · <b>U</b> undo · <b>R</b> reviews · <b>/</b> search · <b>Esc</b> close</p></section>
+    ${step(8, 'If you know Anki', '<p>Press <b>⋯</b> on any card to flag, hide, suspend, reset, reschedule or edit it. <b>Today</b> has custom study and your own cards, <b>Search</b> can filter by flag or state, and <b>Settings</b> holds limits, steps, FSRS and difficult cards.</p>')}
+    <section class="step keys"><h2>Keys on a laptop</h2><p><b>Space</b> show answer or go on · <b>1–4</b> rate a review · <b>1–9</b> mark a fact · <b>U</b> undo · <b>R</b> reviews · <b>/</b> search · <b>-</b> hide until tomorrow · <b>@</b> suspend · <b>E</b> edit · <b>I</b> card info · <b>Esc</b> close</p></section>
     <a class="btn go wide" href="#/${packs.size ? 'subjects' : ''}">${packs.size ? 'Choose a chapter' : 'Load your first card files'}</a>`;
 }
 const helpLink = (text = 'How it works') => `<a class="btn wide" href="#/help">${text}</a>`;
@@ -231,24 +256,28 @@ function resume() {       // the chapter last worked on, or the first one that i
 }
 
 function home() {
-  const q = due(), learning = q.soon.length + q.wait.length, n = learning + q.reviews.length + q.left, more = q.fresh.length - q.left, r = resume(), at = meta.get('backup');
-  const parts = [[q.reviews.length, 'to repeat'], [q.left, 'new'], [learning, 'being learnt']].filter(x => x[0]).map(x => x.join(' ')).join(', ');
+  const q = due(), learning = q.soon.length + q.wait.length, n = q.n, more = q.fresh.length - q.left, r = resume(), at = meta.get('backup');
+  const parts = [[q.repeat, 'to repeat'], [q.left, 'new'], [learning, 'being learnt']].filter(x => x[0]).map(x => x.join(' ')).join(', ');
   const hour = new Date().getHours(), did = doneToday(), hello = hour >= 4 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
   const extra = [...packs.values()].flatMap(p => { const k = key(p.subject), i = (p.pics || []).findIndex(c => solved(c.q) < c.q.length); return [i >= 0 && ['Picture quiz', p.subject, `#/p/${k}/${i}`], solved(p.looks) < p.looks.length && ['Lookalikes', p.subject, `#/l/${k}`]].filter(Boolean); });
-  return `<div class="hi"><div><h1>${hello}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/look">Theme: ${THEMES[theme][0]}</a></div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
-    <section class="today ${n ? '' : 'none'} ${n && art.has(`art:${theme}:scene`) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? 'card' : 'cards'} to review</div><p>${parts}</p><a class="btn" href="#/r">Start reviews <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
-    ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${NEW_A_DAY} new a day.</p>` : ''}
+  return `<div class="hi"><div><h1>${hello}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a></div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
+    <section class="today ${n ? '' : 'none'} ${n && artKeys('scene').length ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? 'card' : 'cards'} to review</div><p>${parts}</p><a class="btn" href="#/r">Start reviews <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
+    ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${set.newDay} new a day.</p>` : ''}
+    <div class="pair"><a class="btn" href="#/custom">Custom study</a><a class="btn" href="#/new">Add a card</a></div>
     ${r ? `<h2>Continue solving</h2><div class="list film">${row(`#/q/${key(r[0].subject)}/${r[1]}`, r[0].chapters[r[1]].name, solved(r[0].chapters[r[1]].q), r[0].chapters[r[1]].q.length, esc(r[0].subject), r[0].subject)}</div>` : ''}
     ${states.size < 20 ? `<h2>New here?</h2>${helpLink()}` : ''}
     ${extra.length ? `<h2>For a change</h2><div class="tiles">${extra.slice(0, 4).map(([t, s, h]) => `<a class="tile" ${hue(s)} href="${h}">${badge(s)}<span><b>${t}</b><small>${esc(s)}</small></span></a>`).join('')}</div>` : ''}
-    ${states.size > 20 && (!at || Date.now() - at > 7 * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
+    ${set.backupDays && states.size > 20 && (!at || Date.now() - at > set.backupDays * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
 }
 
-const subjects = () => banner() + title('Subjects') + `<div class="list">${[...packs.keys()].sort().map(s => { const all = allQuestions(packs.get(s)); return row('#/s/' + key(s), s, solved(all), all.length, missedTag(missedIn(all)), s); }).join('')}</div><h2>Add more</h2>${loadBtn('Load card files')}`;
+const place = s => [...packs.keys()].sort().indexOf(s);       // neighbours get different pictures
+const cover = s => artKeys('scene').length > 1 ? `<span class="cover">${ownArt('scene', theme, 'scene', place(s))}</span>` : '';
+const subjects = () => (cover('') ? '' : banner()) + title('Subjects') + `<div class="list ${cover('') ? 'covers' : ''}">${[...packs.keys()].sort().map(s => { const all = allQuestions(packs.get(s)); return row('#/s/' + key(s), s, solved(all), all.length, missedTag(missedIn(all)), s).replace('<span class="badge"', cover(s) + '<span class="badge"'); }).join('')}</div><h2>Add more</h2>${loadBtn('Load card files')}`;
 
 function subject(p) {
   const k = key(p.subject);
-  return up('#/subjects', 'Subjects') + banner() + `<div class="named">${badge(p.subject)}<h1>${esc(p.subject)}</h1></div>` + `<h2>Chapters</h2><div class="list">${p.chapters.map((c, i) => row(`#/c/${k}/${i}`, c.name, solved(c.q), c.q.length, `${[...byTopic(c).keys()].map(esc).join(', ')} ${missedTag(missedIn(c.q))}`)).join('')}</div>
+  const only = due(Date.now(), p.subject).n;
+  return up('#/subjects', 'Subjects') + banner(place(p.subject)) + `<div class="named">${badge(p.subject)}<h1>${esc(p.subject)}</h1></div>` + (only ? `<a class="btn wide" href="#/r/${k}">Review only this subject: ${plural(only, 'card')}</a>` : '') + `<h2>Chapters</h2><div class="list">${p.chapters.map((c, i) => row(`#/c/${k}/${i}`, c.name, solved(c.q), c.q.length, `${[...byTopic(c).keys()].map(esc).join(', ')} ${missedTag(missedIn(c.q))}`)).join('')}</div>
     ${p.pics?.length ? `<h2>Picture quiz</h2><div class="list">${p.pics.map((c, i) => row(`#/p/${k}/${i}`, c.name, solved(c.q), c.q.length)).join('')}</div>` : ''}
     ${p.looks.length ? `<h2>Lookalikes</h2><div class="list">${row(`#/l/${k}`, 'Easy to mix up', solved(p.looks), p.looks.length, 'Compare conditions side by side')}</div>` : ''}`;
 }
@@ -257,12 +286,12 @@ function chapter(p, i) {
   const c = p.chapters[i], k = key(p.subject), done = solved(c.q);
   return up('#/s/' + k, p.subject) + title(esc(c.name), `${done} of ${c.q.length} questions solved`) +
     (done < c.q.length ? `<a class="btn go wide" href="#/q/${k}/${i}">${done ? 'Continue' : 'Start solving'}</a>` : '<button class="wide" data-do="again">Solve this chapter again</button>') +
-    [...byTopic(c)].map(([t, qs]) => `<h2>${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = states.has(q[0]); return `<a class="row q" href="#/q/${k}/${i}/${q[0]}"><span class="tick ${on ? 'on' : ''}" role="img" aria-label="${on ? 'solved' : 'not solved'}">${on ? '✓' : ''}</span><span>${q[1]}</span></a>`; }).join('')}</div>`).join('');
+    [...byTopic(c)].map(([t, qs]) => `<h2>${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<a class="row q" href="#/q/${k}/${i}/${q[0]}"><span class="tick ${on ? 'on' : ''}" role="img" aria-label="${on ? 'solved' : 'not solved'}">${on ? '✓' : ''}</span><span>${q[1]}</span></a>`; }).join('')}</div>`).join('');
 }
 
-const looks = () => up('#/progress', 'Progress') + title('Choose a theme', 'Each one follows the light or dark setting of your device.') + `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
-  <h2>Your own pictures for ${THEMES[theme][0]}</h2><p class="soft">Choose any picture from your device. It stays on this device and is not in the backup.</p>
-  ${[['scene', 'Background', 'A wide picture works best.'], ['buddy', 'Character', 'A PNG with a clear background works best.']].map(([k, name, text]) => `<div class="own-pic"><div><b>${name}</b><small>${text}</small></div><button data-do="art" data-k="${k}">${art.has(`art:${theme}:${k}`) ? 'Change' : 'Choose'}</button>${art.has(`art:${theme}:${k}`) ? `<button class="plain" data-do="noArt" data-k="${k}" aria-label="Remove ${name.toLowerCase()} picture">Remove</button>` : ''}</div>`).join('')}`;
+const looks = () => `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
+  <h2>Your own pictures for ${THEMES[theme][0]}</h2><p class="soft">They stay on this device and are not in the backup. With several backgrounds, every subject gets its own, and Today changes each day.</p>
+  ${[['scene', 'Backgrounds', 'Wide pictures work best. You can choose several.'], ['buddy', 'Character', 'A PNG with a clear background works best.']].map(([k, name, text]) => { const list = artKeys(k); return `<div class="own-pic"><div><b>${name}</b><small>${text}</small></div><button data-do="art" data-k="${k}">${k === 'scene' ? 'Add' : list.length ? 'Change' : 'Choose'}</button></div>${list.length ? `<div class="thumbs">${list.map((x, i) => `<button data-do="noArt" data-k="${x}" aria-label="Remove picture ${i + 1}"><img src="${art.get(x)}" alt=""><span aria-hidden="true">×</span></button>`).join('')}</div>` : ''}`; }).join('')}`;
 
 // ---------- search ----------
 let index = null;
@@ -271,44 +300,47 @@ function buildIndex() {
   const out = [], add = (kind, g, f, b, href) => out.push({ kind, g, f, b, href, text: plainText(strip(f + ' ' + b)) }), body = b => b.slice(0, b.lastIndexOf('<br><small>') >>> 0);
   packs.forEach(p => {
     const k = key(p.subject);
-    Object.entries(p.facts).forEach(([g, [f, b]]) => add('fact', g, f, body(b)));
+    Object.keys(p.facts).forEach(g => { const [f, b] = cards.get(g); add('fact', g, f, body(b)); });
     p.chapters.forEach((c, i) => c.q.forEach(q => add('question', q[0], q[1], body(q[2]), `#/q/${k}/${i}/${q[0]}`)));
   });
+  mine.forEach((m, g) => { if (g.startsWith('own')) { const [f, b] = cards.get(g); add('fact', g, f, b); } });
   return out;
 }
-const find = () => title('Search') + `<input type="search" id="find" placeholder="Try misoprostol, or HELLP" aria-label="Search all questions and facts" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(sessionStorage.find || '')}"><div id="found" aria-live="polite"></div>`;
+const find = () => title('Search') + `<input type="search" id="find" placeholder="Try misoprostol, or HELLP" aria-label="Search all questions and facts" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(sessionStorage.find || '')}">${filterBar()}<div id="found" aria-live="polite"></div>`;
 function found(text) {
   const words = plainText(text).split(/\s+/).filter(Boolean), box = document.getElementById('found'); sessionStorage.find = text;
+  if (filter !== 'all') { box.innerHTML = filtered(words); return; }
   if (text.trim().length < 2) { box.innerHTML = '<p class="soft">Searches every question and fact. Tap a fact to add it to your daily reviews.</p>'; return; }
   index ||= buildIndex();
   const hit = index.filter(x => words.every(w => x.text.includes(w))), facts = hit.filter(x => x.kind === 'fact'), qs = hit.filter(x => x.kind === 'question'), head = (n, w, of) => `<h2>${plural(n, w)}${n > of ? `, first ${of} shown` : ''}</h2>`;
   box.innerHTML = !hit.length ? `<p>Nothing found for “${esc(text)}”. Try fewer words, or the short form used in the notes, such as MgSO4.</p>` :
-    (qs.length ? head(qs.length, 'question', 15) + `<div class="list">${qs.slice(0, 15).map(x => `<a class="row" href="${x.href}"><span>${x.f}</span></a>`).join('')}</div>` : '') + (facts.length ? head(facts.length, 'fact', 40) + facts.slice(0, 40).map(x => factRow(x.g)).join('') : '');
+    (qs.length ? head(qs.length, 'question', 15) + `<div class="list">${qs.slice(0, 15).map(x => `<a class="row" href="${x.href}"><span>${x.f}</span></a>`).join('')}</div>` : '') + (facts.length ? head(facts.length, 'fact', 40) + facts.slice(0, 40).map(x => withMenu(x.g, factRow(x.g))).join('') : '');
 }
 
 // ---------- progress ----------
 function progressPage() {
-  const all = [...packs.values()].flatMap(allQuestions), on = [...states].filter(([g, s]) => inReviews(s) && cards.has(g)).map(x => x[1]), at = meta.get('backup');
+  const all = [...packs.values()].flatMap(allQuestions), on = [...states].filter(([g, s]) => inReviews(s) && cards.has(g)).map(x => x[1]);
   const waiting = on.filter(s => s.first === undefined).length, learnt = on.filter(s => s.step === -1), firm = learnt.filter(s => s.due - s.last >= 21).length;
-  const weak = [...packs.values()].flatMap(p => p.chapters.flatMap((c, i) => [...byTopic(c)].map(([t, qs]) => ({ t, c, href: `#/c/${key(p.subject)}/${i}`, n: missedIn(qs), of: new Set(qs.filter(q => states.has(q[0])).flatMap(q => q[3])).size })))).filter(x => x.n).sort((a, b) => b.n - a.n).slice(0, 8);
+  const weak = [...packs.values()].flatMap(p => p.chapters.flatMap((c, i) => [...byTopic(c)].map(([t, qs]) => ({ t, c, href: `#/c/${key(p.subject)}/${i}`, n: missedIn(qs) })))).filter(x => x.n).sort((a, b) => b.n - a.n).slice(0, 8);
   const stat = (n, t) => `<div><b class="num">${n}</b><span class="soft">${t}</span></div>`;
   return title('Progress') + `<h2>Questions solved</h2><div class="list">${[...packs.keys()].sort().map(s => { const l = allQuestions(packs.get(s)); return row('#/s/' + key(s), s, solved(l), l.length, '', s); }).join('')}</div>
     <h2>Cards in your reviews</h2><div class="stats">${stat(waiting, 'not started')}${stat(on.length - waiting - learnt.length, 'being learnt')}${stat(learnt.length - firm, 'back within 3 weeks')}${stat(firm, 'back after 3 weeks or more')}</div>
     <h2>Most missed topics</h2>${weak.length ? `<div class="list">${weak.map(x => `<a class="row" href="${x.href}"><b>${esc(x.t)}</b><span class="count num">${x.n} missed</span><small>${esc(x.c.name)}</small>${meter(x.n, weak[0].n, 'm')}</a>`).join('')}</div>` : '<p class="soft">Topics show up here once you tap missed facts.</p>'}
-    <h2>Backup</h2><p class="soft">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide" data-do="backup">Save a backup</button>${loadBtn('Load a backup')}<h2>Look</h2><a class="btn wide" href="#/look">Change the theme</a><h2>Help</h2>${helpLink()}`;
+    <a class="btn wide" href="#/stats">Statistics of my reviews</a>`;
 }
 
 // ---------- solving ----------
-const top_ = (back, a, n, label) => `<header><a class="btn plain" href="${back}" data-back>‹ Close</a>${meter(a, n)}<span>${last ? '<button class="plain" data-do="undo">Undo</button>' : ''}<span class="soft num">${label}</span></span></header>`;
+const top_ = (back, a, n, label) => `<header><a class="btn plain" href="${back}" data-back>‹ Close</a>${meter(a, n)}<span>${set.timer && cur ? '<span class="soft num" id="timer">0:00</span>' : ''}${past.length ? '<button class="plain" data-do="undo">Undo</button>' : ''}<span class="soft num">${label}</span>${cur && label ? `<button class="plain dots" data-do="menu" data-g="${cur}" aria-label="Card options">⋯</button>` : ''}</span></header>`;
 const reveal = bar('<button class="go" data-do="show"><span>Show answer</span><kbd>Space</kbd></button>');
 const finishedPage = (back, h, text, extra = '') => top_(back, 1, 1, '') + confetti() + `<div class="closed end">${buddy('happy')}${title(h)}<p>${text}</p>${extra}<a class="btn wide" href="${back}">Close</a></div>`;
-const factNote = s => !s ? '' : s.first === undefined ? 'Added to daily reviews' : 'Already in your reviews';
-const factRow = g => { const s = states.get(g), f = cards.get(g); return `<button class="fact" data-do="miss" data-g="${g}" aria-pressed="${!!s}" ${s && s.first !== undefined ? 'disabled' : ''}><span class="f">${f[0]}</span><span class="a">${f[1].split('<br><small>')[0]}</span><small>${factNote(s)}</small></button>`; };
-const closed = (s, where, front) => `<div class="closed" data-do="show"><div class="sheet stack">${chip(s, where)}<div class="front">${front}</div></div></div>` + reveal;
-const opened = (s, where, front, back) => `<div class="sheet">${chip(s, where)}<div class="front">${front}</div><div class="back">${back}</div></div>`;
+const factNote = s => !inReviews(s) ? '' : s.first === undefined ? 'Added to daily reviews' : 'Already in your reviews';
+const factRow = g => { const s = states.get(g), f = cards.get(g); return `<button class="fact" data-do="miss" data-g="${g}" aria-pressed="${inReviews(s)}" ${s && s.first !== undefined ? 'disabled' : ''}><span class="f">${f[0]}</span><span class="a">${f[1].split('<br><small>')[0]}</span><small>${factNote(s)}</small></button>`; };
+const flagged = () => { const f = states.get(cur)?.flag; return f ? `<span class="flag f${f}" role="img" aria-label="${FLAGS[f]} flag"></span>` : ''; };
+const closed = (s, where, front) => `<div class="closed" data-do="show"><div class="sheet stack">${chip(s, where + flagged())}<div class="front">${front}</div></div></div>` + reveal;
+const opened = (s, where, front, back) => `<div class="sheet">${chip(s, where + flagged())}<div class="front">${front}</div><div class="back">${back}</div></div>`;
 
 function question(p, i, guid) {
-  const c = p.chapters[i], back = `#/c/${key(p.subject)}/${i}`, q = guid ? c.q.find(x => x[0] === guid) : c.q.find(x => !states.has(x[0]));
+  const c = p.chapters[i], back = `#/c/${key(p.subject)}/${i}`, q = guid ? c.q.find(x => x[0] === guid) : c.q.find(x => !isSolved(states.get(x[0])));
   if (!q) { cur = null; return finishedPage(back, 'Chapter finished', `You solved all ${c.q.length} questions of ${esc(c.name)}, and marked ${plural(missedIn(c.q), 'fact')} as missed.`, due().left ? '<a class="btn wide go" href="#/r">Start reviews</a>' : ''); }
   cur = q[0];
   const facts = q[3].filter(g => cards.has(g)), n = solved(c.q), head = top_(back, n, c.q.length, `${n} / ${c.q.length}`), where = esc(topic(q));
@@ -316,28 +348,35 @@ function question(p, i, guid) {
 }
 
 function quiz(p, list, name) {       // pictures and lookalikes: known cards are put away, the others join the daily reviews
-  const back = '#/s/' + key(p.subject), q = list.find(x => !states.has(x[0])), n = solved(list);
+  const back = '#/s/' + key(p.subject), q = list.find(x => !isSolved(states.get(x[0]))), n = solved(list);
   if (!q) { cur = null; return finishedPage(back, `${name} finished`, `You went through all ${n}. The ones you did not know are in your daily reviews.`); }
   cur = q[0];
   return top_(back, n, list.length, `${n} / ${list.length}`) + (!open ? closed(p.subject, name, q[1]) : opened(p.subject, name, q[1], q[2]) + bar('<button data-do="unknown"><span>Did not know<br><small>to daily reviews</small></span><kbd>1</kbd></button><button class="go" data-do="next"><span>Knew it<br><small>put away</small></span><kbd>Space</kbd></button>'));
 }
 
-function review() {
-  if (!cur || !states.get(cur)?.on || !cards.has(cur)) cur = nextCard();
-  if (!cur) return finishedPage('#/', 'Reviews finished', 'Nothing is left right now. Missed facts come back on the day they are due.');
-  const [f, b, subj] = cards.get(cur), q = due(), now = Date.now(), s = states.get(cur), left = q.soon.length + q.wait.length + q.reviews.length + q.left, done = [...states.values()].filter(x => x.last === dayOf(now) && x.step === -1).length;
-  return top_('#/', done, done + left, `${left} left`) + (!open ? closed(subj, esc(subj), f) : opened(subj, esc(subj), f, b) +
-    bar(['Again', 'Hard', 'Good', 'Easy'].map((t, i) => `<button class="rate r${i + 1} ${i === 2 ? 'go' : ''}" data-do="rate" data-n="${i + 1}"><span>${t}<br><small>${waitText(answer(s, i + 1, now, chance(cur, s)), now)}</small></span><kbd>${i + 1}</kbd></button>`).join('')));
+const rateBar = (names, s, now) => bar(names.map(([n, t, c, under]) => `<button class="rate r${n} ${c}" data-do="rate" data-n="${n}"><span>${t}${under === undefined ? set.times ? `<br><small>${waitText(answer(s, n, now, chance(cur, s)), now)}</small>` : '' : `<br><small>${under}</small>`}</span><kbd>${n}</kbd></button>`).join(''));
+function review(p) {
+  const only = p?.subject, back = only ? '#/s/' + key(only) : '#/', today = dayOf(Date.now()), ok = g => { const s = states.get(g); return inReviews(s) && cards.has(g) && !resting(s, today) && (!only || subjectOf(g) === only); };
+  if (!cur || !ok(cur)) cur = nextCard(only);
+  if (!cur) { const wait = due(Date.now(), only).wait.length; return finishedPage(back, 'Reviews finished', wait ? `${plural(wait, 'card')} will be ready again in a little while.` : 'Nothing is left right now. Missed facts come back on the day they are due.', '<a class="btn wide" href="#/custom">Custom study</a>'); }
+  const [f, b, subj] = cards.get(cur), left = due(Date.now(), only).n, now = Date.now(), s = states.get(cur), done = new Set(answersOn(today).map(x => x[1])).size;
+  return top_(back, done, done + left, `${left} left`) + (!open ? closed(subj, esc(subj), f) : opened(subj, esc(subj), f, b) +
+    rateBar(set.two ? [[1, 'Again', ''], [3, 'Good', 'go']] : [[1, 'Again', ''], [2, 'Hard', ''], [3, 'Good', 'go'], [4, 'Easy', '']], s, now));
 }
 // The same card on the same day always gets the same fuzz, so a button does what it says.
 function chance(g, s) { let h = (s.last || 0) >>> 0; for (const c of g) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; h ^= h >>> 15; return (Math.imul(h, 2246822519) >>> 0) / 2 ** 32; }
 
-const route = () => { const [, page = '', s = '', i, g] = location.hash.split('/'); let p; try { p = packs.get(decodeURIComponent(s)); } catch { } return { page, p, i, g }; };
-function view({ page, p, i, g }) {
+const route = () => { let [, page = '', s = '', i, g] = location.hash.split('/'), p; if (page === 'look') { page = 'set'; s = 'look'; } try { p = packs.get(decodeURIComponent(s)); } catch { } return { page, s, p, i, g }; };
+const STUDY = ['q', 'l', 'p', 'r', 'x'];
+function view({ page, s, p, i, g }) {
   if (page === 'help') return help();
-  if (page === 'look') return looks();
+  if (page === 'set') return settingsPage(s);
   if (!packs.size) return start();
-  if (page === 'r') return review();
+  if (page === 'r') return review(p);
+  if (page === 'x') return cram();
+  if (page === 'custom') return custom();
+  if (page === 'new' || page === 'edit') return editor(page === 'edit' ? s : null);
+  if (page === 'stats') return stats();
   if (page === 'subjects') return subjects();
   if (page === 'find') return find();
   if (page === 'progress') return progressPage();
@@ -348,13 +387,14 @@ function view({ page, p, i, g }) {
   return home();
 }
 function render() {
-  const r = route(), html = view(r), study = ['q', 'l', 'p', 'r'].includes(r.page) && packs.size > 0;
-  $app.innerHTML = html; $app.className = html.includes('class="two"') ? '' : 'solo';
+  const r = route(), study = STUDY.includes(r.page) && packs.size > 0; if (!study) cur = null;
+  const page = view(r);
+  $app.innerHTML = page; $app.className = page.includes('class="two"') ? '' : 'solo';
   document.body.className = study ? 'study' : packs.size ? '' : 'empty';
-  document.getElementById('nav').innerHTML = packs.size ? tabs(['s', 'c'].includes(r.page) ? 'subjects' : r.page === 'look' ? 'progress' : r.page) : '';
+  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
-  showPictures();
+  showPictures(); studyExtras(study);
   shownAt = Date.now();
 }
 let urls = [];
@@ -372,18 +412,20 @@ history.scrollRestoration = 'manual';
 function go(hash) { if (location.hash === hash) { open = false; cur = null; render(); } else location.hash = hash; }
 window.addEventListener('hashchange', e => {
   places.set(new URL(e.oldURL).hash, scrollY); open = false; cur = null;
-  const r = route(), study = ['q', 'l', 'p', 'r'].includes(r.page);
+  const r = route(), study = STUDY.includes(r.page);
   if (updated && !study) return location.reload();
   if (r.page === 'q' && r.p?.chapters[r.i]) save('meta', meta, 'last', { subject: r.p.subject, i: +r.i });
   render(); scrollTo(0, study ? 0 : places.get(location.hash) || 0);
   if (r.page === 'find' && matchMedia('(hover: hover)').matches) document.getElementById('find').focus();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !open && db && route().page !== 'find') render(); });     // counts of a new day
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !open && db && !['find', 'new', 'edit', 'set'].includes(route().page)) render(); });     // counts of a new day
 
 // ---------- taps ----------
-async function put(v) {        // answer the card on screen; the page moves on at once, saving goes on behind it
-  const g = cur; last = { g, before: states.get(g), hash: location.hash }; const done = setState(g, v);
-  cur = null; open = false; render(); scrollTo(0, 0); await done;
+async function put(v, entry) {        // answer the card on screen; the page moves on at once, saving goes on behind it
+  const g = cur; past.push({ g, before: states.get(g), hash: location.hash, entry, list: session && [...session.list] }); if (past.length > 100) past.shift();
+  const done = [setState(g, v)]; if (entry) { log.push(entry); done.push(save('log', new Map(), entry[0], entry)); }
+  if (session && location.hash === '#/x') session.list = session.list.filter(x => x !== g);
+  cur = null; open = false; render(); scrollTo(0, 0); await Promise.all(done);
 }
 const ACTIONS = {
   zoom(img) {
@@ -392,48 +434,60 @@ const ACTIONS = {
   },
   theme(b) { useTheme(b.dataset.t); render(); $app.querySelector('[aria-checked=true]').focus({ preventScroll: true }); },
   art(b) {
-    const k = `art:${theme}:${b.dataset.k}`, i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.hidden = true; document.body.append(i);
+    const many = b.dataset.k === 'scene', i = document.createElement('input'); i.multiple = many; i.type = 'file'; i.accept = 'image/*'; i.hidden = true; document.body.append(i);
     i.addEventListener('cancel', () => i.remove());
     i.addEventListener('change', async () => {
-      const f = i.files[0]; i.remove(); if (!f) return;
-      try {
+      const files = [...i.files].slice(0, 30); i.remove(); let bad = 0;
+      for (const [n, f] of files.entries()) try {
         const bmp = await createImageBitmap(f), z = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');     // phone photos are far bigger than the screen needs
         c.width = Math.max(1, Math.round(bmp.width * z)); c.height = Math.max(1, Math.round(bmp.height * z)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-        const blob = await new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(Error('empty')), 'image/webp', .85));
-        await save('meta', meta, k, blob); showArt(k, blob); render();
-      } catch { alert('This picture could not be used. Try a JPG or PNG.'); }
+        const blob = await new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(Error('empty')), 'image/webp', .85)), k = `art:${theme}:` + (many ? `scene:${Date.now()}-${n}` : 'buddy');
+        await save('meta', meta, k, blob); showArt(k, blob);
+      } catch { bad++; }
+      render(); if (bad) alert(`${plural(bad, 'picture')} could not be used. Try a JPG or PNG.`);
     });
     i.click();
   },
-  async noArt(b) { const k = `art:${theme}:${b.dataset.k}`; showArt(k); const done = save('meta', meta, k); render(); await done; },
+  async noArt(b) { const k = b.dataset.k; if (!confirm('Remove this picture from the theme?')) return; showArt(k); const done = save('meta', meta, k); render(); await done; },
   file: () => $file.click(), backup,
   demo(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.querySelector('small').textContent = on ? 'Added to daily reviews (only an example)' : ''; },
   show() { open = true; render(); },
   async next() {
-    const { page, p, i, g } = route(), done = put({ done: Date.now() });
+    const { page, p, i, g } = route(), done = put({ ...flagOnly(states.get(cur)), done: Date.now() });
     if (page === 'q' && g) location.replace(`#/q/${key(p.subject)}/${i}`);     // opened from a list: go on with the next unsolved one
     await done;
   },
-  unknown: () => put({ on: Date.now() }),
-  rate(b) { const now = Date.now(), s = states.get(cur); return put(answer(s, +b.dataset.n, now, chance(cur, s))); },
+  unknown: () => put({ ...flagOnly(states.get(cur)), on: Date.now() }),
+  rate(b) {
+    const now = Math.max(Date.now(), (log.at(-1)?.[0] || 0) + 1), n = +b.dataset.n, g = cur, s = states.get(g);
+    if (session && !session.save && location.hash === '#/x') return cramAnswer(n);
+    let v = answer(s, n, now, chance(g, s));
+    if (set.leech && v.lapses > (s.lapses || 0) && v.lapses >= set.leech && (v.lapses - set.leech) % Math.ceil(set.leech / 2) === 0) {       // as Anki: again every half threshold
+      v = set.leechDo === 'suspend' ? { ...v, susp: 1 } : { ...v, flag: 1 }; toast(set.leechDo === 'suspend' ? 'Difficult card: taken out of the reviews. Find it under Search.' : 'Difficult card: flagged red.');
+    }
+    return put(v, [now, g, n, s.step === -1 ? 1 : 0, Math.min(Date.now() - startedAt, 60000), s.step === -1 ? s.due - s.last : 0]);
+  },
   async miss(b) {
     const g = b.dataset.g, s = states.get(g); if (s && s.first !== undefined) return;
-    const done = setState(g, s ? undefined : { on: Date.now() });
-    b.setAttribute('aria-pressed', !s); b.querySelector('small').textContent = factNote(states.get(g)); await done;      // no new page: keep the scroll position
+    const on = inReviews(s), done = setState(g, on ? flagOnly(s) : { ...flagOnly(s), on: Date.now() });
+    b.setAttribute('aria-pressed', !on); b.querySelector('small').textContent = factNote(states.get(g)); await done;      // no new page: keep the scroll position
   },
   async undo() {
-    const l = last; last = null; const done = setState(l.g, l.before);
+    const l = past.pop(); if (!l) return; const done = [setState(l.g, l.before)];
+    if (l.entry) { log = log.filter(x => x !== l.entry); done.push(save('log', new Map(), l.entry[0])); }
+    if (session && l.list) session.list = l.list;
     if (location.hash !== l.hash) { location.hash = l.hash; await new Promise(r => addEventListener('hashchange', r, { once: true })); }
-    cur = l.g; open = true; render(); await done;
+    cur = l.g; open = !l.menu; render(); await Promise.all(done);
   },
   async again() {
     const { p, i } = route(), q = p.chapters[i].q;
     if (!confirm('Start this chapter again? Its questions count as unsolved. Your missed facts and their reviews stay.')) return;
-    last = null; await Promise.all(q.map(x => setState(x[0]))); render();
+    past.length = 0; await Promise.all(q.map(x => setState(x[0], flagOnly(states.get(x[0]))))); render();
   },
 };
 $app.addEventListener('click', e => {
   const b = e.target.closest('[data-do]'); if (!b) return;
+  if (set.vibrate) navigator.vibrate?.(10);
   if (e.detail) b.blur();                                            // so Space does not press it again
   if (b.closest('.bar') && Date.now() - shownAt < 300) return;       // a double tap must not answer the card
   ACTIONS[b.dataset.do](b);
@@ -441,7 +495,7 @@ $app.addEventListener('click', e => {
 $app.addEventListener('input', e => { if (e.target.id === 'find') { clearTimeout(found.wait); found.wait = setTimeout(() => document.getElementById('found') && found(e.target.value), 150); } });
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !packs.size || document.querySelector('dialog[open]')) return;
-  const typing = e.target.id === 'find', press = s => { const b = $app.querySelector(s); if (b) { e.preventDefault(); b.click(); } return b; };
+  const typing = e.target.matches?.('input:not([type=checkbox]), textarea, select'), press = s => { const b = $app.querySelector(s); if (b) { e.preventDefault(); b.click(); } return b; };
   if (typing) return;
   if (!document.body.classList.contains('study')) {
     if (e.key === '/') { e.preventDefault(); go('#/find'); } else if (e.key === 'r') go('#/r');
@@ -449,6 +503,7 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') press('[data-back]');
   else if (e.key === 'u') press('[data-do=undo]');
+  else if (KEYS[e.key] && cur) { e.preventDefault(); cardAction(KEYS[e.key], cur); }
   else if (e.key === ' ' || e.key === 'Enter') { if (e.target.dataset?.do === 'zoom') { e.preventDefault(); ACTIONS.zoom(e.target); } else if (!e.target.closest('button, a')) press('.bar .go'); }
   else if (/^[1-9]$/.test(e.key)) press(`.bar [data-n="${e.key}"]`) || (e.key === '1' && press('.bar [data-do=unknown]')) || $app.querySelectorAll('.fact')[e.key - 1]?.click();
 });
@@ -460,7 +515,3 @@ $file.addEventListener('change', async () => {
   }
   if (files.length > 1) { go('#/subjects'); render(); }
 });
-
-openDb().then(() => render(), e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
-if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});

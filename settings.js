@@ -1,0 +1,58 @@
+'use strict';
+// Every setting once: its panel, kind, default and limits. The panels, the saved values and a loaded backup all use this list.
+const PANELS = {
+  look: ['Look', 'Themes, your own pictures, text size, light or dark'], reviews: ['Daily reviews', 'How many cards a day and in which order'],
+  spacing: ['Spacing', 'When cards come back: FSRS, steps, longest wait'], hard: ['Difficult cards', 'What happens to cards you keep forgetting'],
+  solving: ['While solving', 'Buttons, timer, swipes, screen'], data: ['Cards and backup', 'Load, add, back up, delete'],
+};
+const SETTINGS = {
+  mode: { p: 'look', t: 'pick', d: 'auto', o: { auto: 'Same as my device', light: 'Always light', dark: 'Always dark' }, n: 'Light or dark' },
+  size: { p: 'look', t: 'slide', d: 100, min: 80, max: 150, step: 5, u: '%', n: 'Text size' },
+  font: { p: 'look', t: 'pick', d: 'theme', o: { theme: 'From the theme', plain: 'Plain', serif: 'Serif', round: 'Rounded' }, n: 'Letters on the cards' },
+  center: { p: 'look', t: 'on', d: false, n: 'Centre the question' },
+  buddy: { p: 'look', t: 'on', d: true, n: 'Show the character' },
+  confetti: { p: 'look', t: 'on', d: true, n: 'Confetti when I finish' },
+  motion: { p: 'look', t: 'on', d: true, n: 'Movement and animations' },
+  newDay: { p: 'reviews', t: 'num', d: 25, min: 0, max: 9999, n: 'New cards a day', h: 'Missed facts that start each day. The rest wait.' },
+  maxDay: { p: 'reviews', t: 'num', d: 9999, min: 0, max: 9999, n: 'Most repeats a day', h: 'A limit makes cards pile up. Better to keep it high.' },
+  mix: { p: 'reviews', t: 'pick', d: 'mix', o: { mix: 'Mixed', after: 'After the repeats', before: 'Before the repeats' }, n: 'Show new cards' },
+  newOrder: { p: 'reviews', t: 'pick', d: 'random', o: { random: 'Random', oldest: 'Oldest first', newest: 'Newest first' }, n: 'Order of new cards' },
+  revOrder: { p: 'reviews', t: 'pick', d: 'random', o: { random: 'Random', due: 'Overdue first', hard: 'Hardest first', risk: 'Nearly forgotten first' }, n: 'Order of repeats' },
+  ahead: { p: 'reviews', t: 'num', d: 20, min: 0, max: 1440, u: 'minutes', n: 'Learn ahead', h: 'When nothing else is left, cards that are due within this time are shown early.' },
+  dayStart: { p: 'reviews', t: 'num', d: 4, min: 0, max: 23, u: 'o’clock', n: 'A new day starts at', h: 'In 24-hour time. 4 means that studying past midnight still counts as the same day.' },
+  retention: { p: 'spacing', t: 'slide', d: 90, min: 70, max: 97, step: 1, u: '%', n: 'How much I want to remember', h: 'Higher means shorter waits and more cards a day. 90% is the usual choice. Above 95% the work grows very fast.' },
+  steps: { p: 'spacing', t: 'steps', d: '1m 10m', n: 'Learning steps', h: 'Waits for a new card before it joins the reviews. Use m, h or d, for example: 1m 10m.' },
+  resteps: { p: 'spacing', t: 'steps', d: '10m', n: 'Steps after forgetting', h: 'Waits for a card you press Again on in the reviews.' },
+  maxIvl: { p: 'spacing', t: 'num', d: 36500, min: 1, max: 36500, u: 'days', n: 'Longest wait', h: 'For an exam, set this to about half the days that are left.' },
+  weights: { p: 'spacing', t: 'weights', d: '', n: 'FSRS parameters', h: 'Leave this empty for the standard values. If you use Anki, you can paste yours from Deck options > FSRS.' },
+  leech: { p: 'hard', t: 'num', d: 8, min: 0, max: 99, u: 'times', n: 'A card is difficult after forgetting it', h: '0 turns this off.' },
+  leechDo: { p: 'hard', t: 'pick', d: 'suspend', o: { suspend: 'Take it out of the reviews', flag: 'Only put a red flag on it' }, n: 'Then', h: 'You find these cards under Search > Difficult. Rewrite them or read the topic again.' },
+  times: { p: 'solving', t: 'on', d: true, n: 'Show the wait on each button' },
+  two: { p: 'solving', t: 'on', d: false, n: 'Only two buttons', h: 'Again and Good. Many people are faster with two.' },
+  swipe: { p: 'solving', t: 'on', d: false, n: 'Swipe to answer', h: 'Left: Again or Did not know. Right: Good or Knew it. Before the answer, any swipe shows it.' },
+  timer: { p: 'solving', t: 'on', d: false, n: 'Show a timer on each card' },
+  autoShow: { p: 'solving', t: 'num', d: 0, min: 0, max: 300, u: 'seconds', n: 'Show the answer by itself after', h: '0 turns this off.' },
+  vibrate: { p: 'solving', t: 'on', d: false, n: 'Vibrate on a tap', h: 'Works on Android.' },
+  awake: { p: 'solving', t: 'on', d: false, n: 'Keep the screen on' },
+  backupDays: { p: 'data', t: 'num', d: 7, min: 0, max: 365, u: 'days', n: 'Remind me to back up after', h: '0 turns this off.' },
+};
+function goodSetting(k, v) {       // the value if it is allowed, else undefined
+  const s = SETTINGS[k]; if (!s) return;
+  if (s.t === 'on') return typeof v === 'boolean' ? v : undefined;
+  if (s.t === 'pick') return Object.hasOwn(s.o, v) ? v : undefined;
+  if (s.t === 'steps') return typeof v === 'string' && parseSteps(v) ? v.trim() : undefined;
+  if (s.t === 'weights') return v === '' || typeof v === 'string' && parseWeights(v) ? v.trim() : undefined;
+  return Number.isInteger(v) && v >= s.min && v <= s.max ? v : undefined;
+}
+const cleanSettings = x => Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, goodSetting(k, x?.[k]) ?? s.d]));
+let set; try { set = cleanSettings(JSON.parse(localStorage.settings || '{}')); } catch { set = cleanSettings(); }
+
+const isDark = () => set.mode === 'dark' || set.mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches;
+function applySettings() {
+  try { localStorage.settings = JSON.stringify(set); } catch { }
+  configure({ retention: set.retention / 100, steps: parseSteps(set.steps), resteps: parseSteps(set.resteps), maxIvl: set.maxIvl, dayStart: set.dayStart, weights: set.weights ? parseWeights(set.weights) : null });
+  const h = document.documentElement; h.style.fontSize = set.size + '%'; h.dataset.mode = isDark() ? 'dark' : 'light'; h.dataset.font = set.font;
+  for (const k of ['center', 'buddy', 'motion']) h.toggleAttribute('data-' + k, set[k]);
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = getComputedStyle(h).getPropertyValue('--bg').trim(); });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applySettings);

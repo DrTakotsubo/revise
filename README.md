@@ -34,13 +34,24 @@ Then tap **Load card files**. You can choose several at once.
 
 The same guide is in the app under **How it works**.
 
+## Settings and Anki-style features
+
+- **Settings:** cards a day, order, learning steps, FSRS (wanted memory, longest wait, your own parameters), difficult cards, two-button mode, swipes, timer, text size, light or dark.
+- **⋯ on a card:** flag, hide until tomorrow, suspend, choose the next date, start over, edit, card info.
+- **Custom study** (on Today): more new cards, review ahead, repeat what you forgot, flagged cards, one subject.
+- **Your own cards:** Today > Add a card.
+- **Search** can filter: due, new, flagged, suspended, difficult, your own.
+- **Statistics:** under Progress.
+
+Not included: syncing between devices and opening Anki's own `.apkg` files. Use a backup to move to another device.
+
 ## Themes
 
-Tap **Theme** on the Today page: **Scrubs** (calm green), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app. You can also choose your own pictures as the background and the character of a theme. They stay on your device.
+Tap **Theme** on the Today page: **Scrubs** (calm green), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app. You can also add your own pictures as backgrounds and as the character of a theme. With several backgrounds, every subject gets its own. They stay on your device.
 
 ## Keep your progress safe
 
-Your progress is only on your device. Under **Progress**, press **Save a backup** once a week. On a new phone, load the card files first, then the backup. Loading a backup replaces the progress on that device.
+Your progress is only on your device. Under **Settings > Cards and backup**, press **Save a backup** once a week. On a new phone, load the card files first, then the backup. Loading a backup replaces the progress on that device.
 
 ## Keys on a laptop
 
@@ -52,6 +63,10 @@ Your progress is only on your device. Under **Progress**, press **Save a backup*
 | U | undo |
 | R | start reviews |
 | / | search |
+| - | hide until tomorrow |
+| @ | suspend |
+| E | edit the card |
+| I | card info |
 | Esc | close |
 
 ## Card files
