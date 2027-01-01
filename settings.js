@@ -53,6 +53,7 @@ const SETTINGS = {
   gScene: { p: 'city', t: 'on', d: true, n: 'Sunset with palms and car' },
   gBuddy: { p: 'city', t: 'on', d: true, n: 'Sunglasses, cap and gold chain' },
   gMenu: { p: 'city', t: 'on', d: true, n: 'Menus like a pause screen' },
+  gQuote: { p: 'city', t: 'on', d: true, n: '“Ah shit, here we go again” when I start' },
   gWords: { p: 'city', t: 'on', d: true, n: 'Missions and jobs instead of chapters and reviews' },
   backupDays: { p: 'data', t: 'num', d: 7, min: 0, max: 365, u: 'days', n: 'Remind me to back up after', h: '0 turns this off.' },
 };

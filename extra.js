@@ -72,7 +72,7 @@ async function opened_() {
 function tuneOff() { tune?.stop(); tune = null; }
 function soundPage(study) {       // after every drawn page
   if (study) tuneOff();
-  const end = study && !!$app.querySelector('.closed.end'); if (study && !studying && !end) cue('start'); if (end && !atEnd) { const wait = effect ? 350 : 0; setTimeout(() => cue('finish'), wait); }
+  const end = study && !!$app.querySelector('.closed.end'); if (study && !studying && !end) { cue('start'); if (city('gQuote')) flash('Ah shit, here we go again.', 'quote', 2200); } if (end && !atEnd) { const wait = effect ? 350 : 0; setTimeout(() => cue('finish'), wait); }
   study && !end ? musicOn() : musicOff(); studying = study; atEnd = end;
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { leftAt = Date.now(); music?.pause(); effect?.stop(); tuneOff(); } else if (leftAt && Date.now() - leftAt > 600000 && !studying) opened_(); else if (music) { audio(); music.go(); } });

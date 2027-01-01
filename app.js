@@ -392,21 +392,23 @@ function home() {
 const place = s => [...packs.keys()].sort().indexOf(s);       // neighbours get different pictures
 const covers = () => artKeys('scene').length > 1 || artKeys('slot:subject:').length > 0;
 const cover = s => { const x = covers() && (slotImg('subject:' + s, 'scene') || ownArt('scene', theme, 'scene', place(s)) || drawn()); return x ? `<span class="cover">${x}</span>` : ''; };
-// topics of all subjects; a hit opens its chapter at that topic
-function foundTopics(text) {
-  const words = plainText(text).split(/\s+/).filter(Boolean), box = document.getElementById('topics'); document.getElementById('all-subjects').hidden = words.length > 0; if (!words.length) return box.innerHTML = '';
-  const hit = [...packs.values()].flatMap(p => p.chapters.flatMap((c, i) => [...byTopic(c)].map(([t, q], j) => ({ p, c, i, j, t, q })))).filter(x => { const name = plainText(`${x.t} ${x.c.name}`); return words.every(w => name.includes(w)); }).sort((a, b) => words.every(w => plainText(b.t).includes(w)) - words.every(w => plainText(a.t).includes(w)));       // the topic itself before its chapter's others
-  box.innerHTML = `<p class="soft" role="status">${plural(hit.length, 'topic')}${hit.length > 60 ? ', first 60 shown' : ''}</p>` + (hit.length ? `<div class="list">${hit.slice(0, 60).map(x => row(`#/c/${key(x.p.subject)}/${x.i}/${x.j}`, x.t, solved(x.q), x.q.length, esc(`${x.p.subject} · ${x.c.name}`), x.p.subject)).join('')}</div>` : '<p class="soft">To search inside questions and facts, use <a href="#/find">Search</a>.</p>');
+// topics of all subjects, or of the subject whose page is open; a hit opens its chapter at that topic
+function foundTopics(text, all) {
+  const only = route().p, most = all ? Infinity : 60;
+  const words = plainText(text).split(/\s+/).filter(Boolean), box = document.getElementById('topics'); document.getElementById('all-subjects').hidden = all || words.length > 0; if (!words.length && !all) return box.innerHTML = '';
+  const hit = (only ? [only] : [...packs.values()]).flatMap(p => p.chapters.flatMap((c, i) => [...byTopic(c)].map(([t, q], j) => ({ p, c, i, j, t, q })))).filter(x => { const name = plainText(`${x.t} ${x.c.name}`); return words.every(w => name.includes(w)); }).sort((a, b) => words.every(w => plainText(b.t).includes(w)) - words.every(w => plainText(a.t).includes(w)));       // the topic itself before its chapter's others
+  box.innerHTML = `<p class="soft" role="status">${plural(hit.length, 'topic')}${hit.length > most ? `, first ${most} shown` : ''}</p>` + (hit.length ? `<div class="list">${hit.slice(0, most).map(x => row(`#/c/${key(x.p.subject)}/${x.i}/${x.j}`, x.t, solved(x.q), x.q.length, esc(only ? x.c.name : `${x.p.subject} · ${x.c.name}`), only ? '' : x.p.subject)).join('')}</div>` : '<p class="soft">To search inside questions and facts, use <a href="#/find">Search</a>.</p>');
 }
-const subjects = () => (covers() ? '' : banner()) + title('Subjects') + `<input type="search" id="find-topic" placeholder="Find a topic" aria-label="Find a topic" autocomplete="off"><div id="topics"></div><div id="all-subjects"><div class="list ${covers() ? 'covers' : ''}">${[...packs.keys()].sort().map(s => { const all = allQuestions(packs.get(s)); return row('#/s/' + key(s), s, solved(all), all.length, missedTag(missedIn(all)), s).replace('<span class="badge"', cover(s) + '<span class="badge"'); }).join('')}</div><h2>Add more</h2>${loadBtn('Load card files')}</div>`;
+const topicField = '<input type="search" id="find-topic" placeholder="Find a topic" aria-label="Find a topic" autocomplete="off">';
+const subjects = () => (covers() ? '' : banner()) + title('Subjects') + `${topicField}<div id="topics"></div><div id="all-subjects"><div class="list ${covers() ? 'covers' : ''}">${[...packs.keys()].sort().map(s => { const all = allQuestions(packs.get(s)); return row('#/s/' + key(s), s, solved(all), all.length, missedTag(missedIn(all)), s).replace('<span class="badge"', cover(s) + '<span class="badge"'); }).join('')}</div><h2>Add more</h2>${loadBtn('Load card files')}</div>`;
 
 function subject(p) {
   const k = key(p.subject);
   const only = due(Date.now(), p.subject).n;
-  return up('#/subjects', 'Subjects') + banner(p.subject) + `<div class="named">${badge(p.subject)}<h1>${esc(p.subject)}</h1></div>` + (only ? `<a class="btn wide" href="#/r/${k}">${say('Review only this subject', 'Jobs in this subject')}: ${plural(only, 'card')}</a>` : '') + `<h2>${say('Chapters', 'Missions')}</h2><div class="list">${p.chapters.map((c, i) => row(`#/c/${k}/${i}`, c.name, solved(c.q), c.q.length, `${[...byTopic(c).keys()].map(esc).join(', ')} ${missedTag(missedIn(c.q))}`)).join('')}</div>
+  return up('#/subjects', 'Subjects') + banner(p.subject) + `<div class="named">${badge(p.subject)}<h1>${esc(p.subject)}</h1></div>` + (only ? `<a class="btn wide" href="#/r/${k}">${say('Review only this subject', 'Jobs in this subject')}: ${plural(only, 'card')}</a>` : '') + `<div class="topic-find">${topicField}<button data-do="browse" aria-pressed="false">Browse topics</button></div><div id="topics"></div><div id="all-subjects"><h2>${say('Chapters', 'Missions')}</h2><div class="list">${p.chapters.map((c, i) => row(`#/c/${k}/${i}`, c.name, solved(c.q), c.q.length, `${[...byTopic(c).keys()].map(esc).join(', ')} ${missedTag(missedIn(c.q))}`)).join('')}</div>
     ${p.pics?.length ? `<h2>Picture quiz</h2><div class="list">${p.pics.map((c, i) => row(`#/p/${k}/${i}`, c.name, solved(c.q), c.q.length)).join('')}</div>` : ''}
     ${p.looks.length ? `<h2>Lookalikes</h2><div class="list">${row(`#/l/${k}`, 'Easy to mix up', solved(p.looks), p.looks.length, 'Compare conditions side by side')}</div>` : ''}
-    <h2>Start again</h2><a class="btn wide" href="#/reset/${k}">Reset this subject or parts of it</a>`;
+    <h2>Start again</h2><a class="btn wide" href="#/reset/${k}">Reset this subject or parts of it</a></div>`;
 }
 
 function chapter(p, i) {
@@ -572,6 +574,7 @@ const ACTIONS = {
   theme(b) { spread(b, () => { useTheme(b.dataset.t); studySettings(); render(); $app.querySelector('[aria-checked=true]').focus({ preventScroll: true }); }); },
   palette(b) { spread(b, () => { set.palette = b.dataset.k; applySettings(); studySettings(); const y = scrollY; render(); scrollTo(0, y); $app.querySelector('.palettes [aria-checked=true]').focus({ preventScroll: true }); }); },
   file: () => $file.click(), backup,
+  browse(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); document.getElementById('find-topic').value = ''; foundTopics('', on); },
   demo(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.querySelector('small').textContent = on ? 'Added to daily reviews (only an example)' : ''; },
   show() { open = true; render(); cue('show'); },
   async next() {
@@ -614,7 +617,7 @@ $app.addEventListener('click', e => {
   if (b.closest('.bar') && Date.now() - shownAt < 300) return;       // a double tap must not answer the card
   ACTIONS[b.dataset.do](b);
 });
-$app.addEventListener('input', e => { if (e.target.id === 'find-topic') return foundTopics(e.target.value); if (e.target.id === 'find') { clearTimeout(found.wait); found.wait = setTimeout(() => document.getElementById('found') && found(e.target.value), 150); } });
+$app.addEventListener('input', e => { if (e.target.id === 'find-topic') { $app.querySelector('[data-do=browse]')?.setAttribute('aria-pressed', 'false'); return foundTopics(e.target.value); } if (e.target.id === 'find') { clearTimeout(found.wait); found.wait = setTimeout(() => document.getElementById('found') && found(e.target.value), 150); } });
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !packs.size || document.querySelector('dialog[open]')) return;
   const typing = e.target.matches?.('input:not([type=checkbox]), textarea, select, [contenteditable]'), press = s => { const b = $app.querySelector(s); if (b) { e.preventDefault(); b.click(); } return b; };
