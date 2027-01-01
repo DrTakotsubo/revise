@@ -78,7 +78,7 @@ const tickRow = (g, f) => `<label class="pick-card"><input type="checkbox" data-
 function selectBar() {
   if (!shown.length && !selecting) return '';
   if (!selecting) return '<button class="plain sel" data-do="select">Select several</button>';
-  const n = chosen.size, off = n ? '' : 'disabled'; return `<div class="selbar"><b class="num">${n} selected</b><button data-do="selectAll">${n === shown.length ? 'Select none' : `Select all ${shown.length}`}</button>${filter === 'gone' ? `<button data-do="bulk" data-k="restore" ${off}>Restore</button>` : `<button data-do="bulk" data-k="susp" ${off}>Suspend</button><button data-do="bulk" data-k="delete" ${off}>Delete</button>`}<button class="plain" data-do="select">Done</button></div>`;
+  const n = chosen.size, off = n ? '' : 'disabled'; return `<div class="selbar"><b class="num">${n} selected</b><button data-do="selectAll">${n === shown.length ? 'Select none' : `Select all ${shown.length}`}</button>${filter === 'gone' ? `<button data-do="bulk" data-k="restore" ${off}>Restore</button>` : `<button data-do="bulk" data-k="${filter === 'susp' ? 'back' : 'susp'}" ${off}>${filter === 'susp' ? 'Unsuspend' : 'Suspend'}</button><button data-do="bulk" data-k="delete" ${off}>Delete</button>`}<button class="plain" data-do="select">Done</button></div>`;
 }
 const refind = () => { const y = scrollY; found(document.getElementById('find').value); scrollTo(0, y); };
 
@@ -199,7 +199,7 @@ function cram() {
 function cramAnswer(n) {
   const g = cur; past.push({ g, before: states.get(g), hash: location.hash, list: [...session.list] }); session.list = session.list.filter(x => x !== g);
   if (n === 1) session.list.splice(Math.min(4, session.list.length), 0, g);
-  cur = null; open = false; render(); scrollTo(0, 0);
+  leaving ||= n === 1 ? 'left' : 'right'; flyOut(); cur = null; open = false; render(); scrollTo(0, 0);
 }
 
 // ---------- iPhone widget, drawn by the app Scriptable (revise-widget.js) ----------
@@ -316,7 +316,7 @@ Object.assign(ACTIONS, {
   async bulk(b) {
     const list = [...chosen], k = b.dataset.k; if (k === 'restore') return restore(list); if (k === 'delete') return remove(list);
     const on = list.filter(g => inReviews(states.get(g))); if (!on.length) return toast('None of these cards are in your daily reviews.');
-    await Promise.all(on.map(g => setState(g, { ...states.get(g), susp: 1 }))); chosen.clear(); refind(); toast(`${plural(on.length, 'card')} suspended`);
+    await Promise.all(on.map(g => { const { susp, ...s } = states.get(g); return setState(g, k === 'back' ? s : { ...s, susp: 1 }); })); chosen.clear(); refind(); toast(`${plural(on.length, 'card')} ${k === 'back' ? 'back in the reviews' : 'suspended'}`);
   },
   restoreOne: b => restore([b.dataset.g]), restoreAll: () => confirm(`Restore all ${plural(gone.size, 'deleted card')}?`) && restore([...gone]), restoreSubject: b => restore(ids(whole.get(b.dataset.s))),
   async dropParts() { const p = route().p, parts = partsOf(p), list = [...$app.querySelectorAll('[data-part]:checked')].flatMap(x => { const i = x.dataset.part.lastIndexOf(':'); return parts[x.dataset.part.slice(0, i)][+x.dataset.part.slice(i + 1)][1]; }); if (!list.length) return toast('Tick something first.'); await remove(list); },
@@ -385,13 +385,4 @@ $app.addEventListener('change', e => {
   set[k] = v; applySettings(); if (['reviews', 'spacing', 'hard'].includes(s.p)) studySettings(); if (k === 'buddy' || k === 'confetti') { const y = scrollY; render(); scrollTo(0, y); }
 });
 
-// swipes: only sideways, and not on a table that scrolls sideways itself
-let touch = null;
-$app.addEventListener('touchstart', e => { const t = e.touches[0]; let x = e.target, wide = false; for (; x && x !== $app; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(x).overflowX)) wide = true; touch = set.swipe && cur && e.touches.length === 1 && !wide ? [t.clientX, t.clientY] : null; }, { passive: true });
-$app.addEventListener('touchend', e => {
-  if (!touch) return; const t = e.changedTouches[0], dx = t.clientX - touch[0], dy = t.clientY - touch[1]; touch = null;
-  if (Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) / 2 || Date.now() - shownAt < 300) return;
-  if (!open) return ACTIONS.show();
-  const pick = dx > 0 ? '.bar [data-n="3"], .bar [data-do=next]' : '.bar [data-n="1"], .bar [data-do=unknown]'; $app.querySelector(pick)?.click();
-});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) studyExtras(document.body.classList.contains('study')); });

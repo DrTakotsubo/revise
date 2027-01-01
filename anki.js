@@ -4,7 +4,7 @@
 const asks = new Map(); let askId = 0, ankiBusy = false, ankiNote = '';
 window.nativeReply = (id, code, body) => { asks.get(id)?.(code, body); asks.delete(id); };
 const ask = (path, body, key = '') => new Promise((ok, no) => {
-  asks.set(++askId, (code, t) => { if (!code) return no(Error('The laptop does not answer. Is it on, with Anki open and Tailscale running on both?')); if (code === 401 || code === 403) return no(Error('AnkiConnect does not accept the key.')); try { ok(JSON.parse(t)); } catch { no(Error(code === 502 ? 'The laptop answers, but Anki is not open.' : `The laptop answered ${code}.`)); } });
+  asks.set(++askId, (code, t) => { if (!code) return no(Error('The laptop does not answer. Is Anki open, and are both on the same network? The laptop’s address may have changed.')); if (code === 401 || code === 403) return no(Error('AnkiConnect does not accept the key.')); try { ok(JSON.parse(t)); } catch { no(Error(code === 502 ? 'The laptop answers, but Anki is not open.' : `The laptop answered ${code}.`)); } });
   native.post(askId, meta.get('anki').address + path, key, JSON.stringify(body));
 });
 async function anki(action, params = {}) { const r = await ask('/', { action, version: 6, key: meta.get('anki').key, params }); if (r.error) throw Error(/key/.test(r.error) ? 'AnkiConnect does not accept the key.' : 'Anki: ' + r.error); return r.result; }
@@ -67,18 +67,25 @@ async function ankiSync(asked = false) {
 }
 const ankiLine = () => { const A = meta.get('anki'); return !native || !A ? '' : `<span class="anki-line sync-line" role="status">${ankiNote ? esc(ankiNote) : A.at ? `Anki: exchanged ${ago(A.at)}` : 'Anki: not exchanged yet'}</span>`; };
 function showAnki(note) { ankiNote = note; document.querySelectorAll('.anki-line').forEach(x => { x.outerHTML = ankiLine(); }); }
+// what the user types -> full address; only the own network or Tailscale
+function laptopAddress(t) {
+  t = t.trim().replace(/\/+$/, ''); if (/^https:\/\/[\w.-]+\.ts\.net(:\d+)?$/.test(t)) return t;
+  const m = /^(?:http:\/\/)?(\d{1,3}(?:\.\d{1,3}){3})(:\d{2,5})?$/.exec(t); return m && m[1].split('.').every(n => +n < 256) && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(m[1]) ? `http://${m[1]}${m[2] || ':8765'}` : null;
+}
 function ankiPage() {
   const A = meta.get('anki'); if (!native) return up('#/set', 'Settings') + title('Anki on my laptop', 'This works only in the Android app.');
   return up('#/set', 'Settings') + title('Anki on my laptop', 'Exchanges progress with Anki, which syncs with AnkiWeb and AnkiDroid.') + (A ? `<section class="step"><h2>Connected</h2><p>${esc(A.address)}</p><p>${ankiLine()}</p><button class="wide go" data-do="ankiNow">Exchange now</button><button class="wide" data-do="ankiOff">Disconnect</button></section>
-    <h2>Good to know</h2><p>The laptop must be on, with Anki open and no review running, and Tailscale on in both. Revise tries it when you open the app. Anki plans the next dates, so they can differ a little from what the button said.</p><p>Exchange at least once a day: Anki counts an answer on the day it receives it.</p>`
-    : `<label class="field">Address<input type="text" id="k-a" placeholder="https://….ts.net:8444" autocapitalize="off" autocomplete="off" spellcheck="false"></label><label class="field">Key<input type="password" id="k-k" autocomplete="off"></label><button class="wide go" data-do="ankiOn">Connect</button><p class="soft">You get both from the laptop.</p>`);
+    <h2>New address?</h2><p class="soft">In another network the laptop gets another address.</p><label class="field">Address<input type="text" id="k-a" value="${esc(A.address.replace(/^http:\/\/|:8765$/g, ''))}" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label><button class="wide" data-do="ankiMove">Use this address</button>
+    <h2>Good to know</h2><p>The laptop must be on, with Anki open and no review running, in the same network as the phone. Your phone’s hotspot is the safest: others in a shared Wi-Fi could read what is sent. Revise tries it when you open the app. Anki plans the next dates, so they can differ a little from what the button said.</p><p>Exchange at least once a day: Anki counts an answer on the day it receives it.</p>`
+    : `<label class="field">Address<input type="text" id="k-a" placeholder="192.168.1.20" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label><label class="field">Key<input type="password" id="k-k" autocomplete="off"></label><button class="wide go" data-do="ankiOn">Connect</button><p class="soft">You get both from the laptop.</p>`);
 }
 Object.assign(ACTIONS, {
   ankiNow: () => ankiSync(true),
   async ankiOn(b) {
-    const address = document.getElementById('k-a').value.trim().replace(/\/$/, ''), k = document.getElementById('k-k').value.trim(); if (!/^https:\/\/[\w.-]+\.ts\.net(:\d+)?$/.test(address)) return toast('The address looks like https://name.ts.net:8444'); if (!k) return toast('Please write the key.');
+    const address = laptopAddress(document.getElementById('k-a').value), k = document.getElementById('k-k').value.trim(); if (!address) return toast('The address has four numbers, like 192.168.1.20.'); if (!k) return toast('Please write the key.');
     b.disabled = true; meta.set('anki', { address, key: k }); try { await anki('version'); await save('meta', meta, 'anki', meta.get('anki')); render(); await ankiSync(true); render(); } catch (e) { meta.delete('anki'); b.disabled = false; toast(e.message); }
   },
+  async ankiMove() { const address = laptopAddress(document.getElementById('k-a').value); if (!address) return toast('The address has four numbers, like 192.168.1.20.'); await save('meta', meta, 'anki', { ...meta.get('anki'), address }); await ankiSync(true); render(); },
   async ankiOff() { if (!confirm('Disconnect from Anki? Nothing is deleted on either side.')) return; await save('meta', meta, 'anki'); ankiNote = ''; render(); },
 });
 if (native) document.addEventListener('visibilitychange', () => { const A = meta.get('anki'); if (A && !document.hidden && Date.now() - (A.at || 0) > 600000) ankiSync(); });

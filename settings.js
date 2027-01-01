@@ -32,7 +32,7 @@ const SETTINGS = {
   leechDo: { p: 'hard', t: 'pick', d: 'suspend', o: { suspend: 'Take it out of the reviews', flag: 'Only put a red flag on it' }, n: 'Then', h: 'You find these cards under Search > Difficult. Rewrite them or read the topic again.' },
   times: { p: 'solving', t: 'on', d: true, n: 'Show the wait on each button' },
   two: { p: 'solving', t: 'on', d: false, n: 'Only two buttons', h: 'Again and Good. Many people are faster with two.' },
-  swipe: { p: 'solving', t: 'on', d: false, n: 'Swipe to answer', h: 'Left: Again or Did not know. Right: Good or Knew it. Before the answer, any swipe shows it.' },
+  swipe: { p: 'solving', t: 'on', d: true, n: 'Swipe to answer', h: 'Left: Again or Did not know. Right: Good or Knew it. Before the answer, any swipe shows it.' },
   timer: { p: 'solving', t: 'on', d: false, n: 'Show a timer on each card' },
   autoShow: { p: 'solving', t: 'num', d: 0, min: 0, max: 300, u: 'seconds', n: 'Show the answer by itself after', h: '0 turns this off.' },
   vibrate: { p: 'solving', t: 'on', d: false, n: 'Vibrate on a tap', h: 'Works on Android.' },
@@ -48,7 +48,8 @@ function goodSetting(k, v) {       // the value if it is allowed, else undefined
   return Number.isInteger(v) && v >= s.min && v <= s.max ? v : undefined;
 }
 const cleanSettings = x => Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, goodSetting(k, x?.[k]) ?? s.d]));
-let set; try { set = cleanSettings(JSON.parse(localStorage.settings || '{}')); } catch { set = cleanSettings(); }
+let set; try { set = cleanSettings(JSON.parse(localStorage.settings || '{}')); if (!localStorage.swipes) { set.swipe = true; localStorage.swipes = 1; }       // on once for everyone, now that the card follows the finger
+  } catch { set = cleanSettings(); }
 
 const isDark = () => set.mode === 'dark' || set.mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches;
 function applySettings() {

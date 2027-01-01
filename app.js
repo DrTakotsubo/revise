@@ -498,7 +498,7 @@ function render() {
   document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', widget: 'set', sync: 'set', anki: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
-  showPictures(); heatToday(); studyExtras(study); showWall(study);
+  showPictures(); heatToday(); afterRender(study); studyExtras(study); showWall(study);
   shownAt = Date.now();
 }
 let urls = [];
@@ -529,15 +529,15 @@ async function put(v, entry) {        // answer the card on screen; the page mov
   const g = cur; past.push({ g, before: states.get(g), hash: location.hash, entry, list: session && [...session.list] }); if (past.length > 100) past.shift();
   const done = [setState(g, v)]; if (entry) { log.push(entry); done.push(save('log', new Map(), entry[0], entry)); }
   if (session && location.hash === '#/x') session.list = session.list.filter(x => x !== g);
-  cur = null; open = false; render(); scrollTo(0, 0); await Promise.all(done);
+  if (!leaving) leaving = entry ? { 1: 'left', 2: 'down', 3: 'right', 4: 'up' }[entry[2]] : v?.done ? 'right' : 'left'; flyOut(); cur = null; open = false; render(); scrollTo(0, 0); await Promise.all(done);
 }
 const ACTIONS = {
   zoom(img) {
     const d = document.createElement('dialog'), big = new Image(); big.src = img.src; big.alt = img.alt; d.className = 'zoom'; d.setAttribute('aria-label', 'Picture, tap to close'); d.append(big);
     d.addEventListener('click', () => d.close()); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
   },
-  theme(b) { useTheme(b.dataset.t); render(); $app.querySelector('[aria-checked=true]').focus({ preventScroll: true }); },
-  palette(b) { set.palette = b.dataset.k; applySettings(); const y = scrollY; render(); scrollTo(0, y); $app.querySelector('.palettes [aria-checked=true]').focus({ preventScroll: true }); },
+  theme(b) { spread(b, () => { useTheme(b.dataset.t); render(); $app.querySelector('[aria-checked=true]').focus({ preventScroll: true }); }); },
+  palette(b) { spread(b, () => { set.palette = b.dataset.k; applySettings(); const y = scrollY; render(); scrollTo(0, y); $app.querySelector('.palettes [aria-checked=true]').focus({ preventScroll: true }); }); },
   file: () => $file.click(), backup,
   demo(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.querySelector('small').textContent = on ? 'Added to daily reviews (only an example)' : ''; },
   show() { open = true; render(); },
@@ -566,7 +566,7 @@ const ACTIONS = {
     if (l.entry) { log = log.filter(x => x !== l.entry); done.push(save('log', new Map(), l.entry[0])); }
     if (session && l.list) session.list = l.list;
     if (location.hash !== l.hash) { location.hash = l.hash; await new Promise(r => addEventListener('hashchange', r, { once: true })); }
-    cur = l.g; open = !l.menu; render(); await Promise.all(done);
+    cur = l.g; open = !l.menu; render(); comeBack(); await Promise.all(done);
   },
   async again() {
     const { p, i } = route(), q = p.chapters[i].q;

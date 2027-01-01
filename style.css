@@ -274,3 +274,13 @@ body:has(#wall img) main>.soft,body:has(#wall img) .hi p{color:var(--ink)}html[d
 html[data-theme=web] :is(.heat,.edit){border:2.5px solid var(--edge);border-radius:var(--r)}
 
 .sync-line{display:block;color:var(--soft);font-size:.85rem}.step .sync-line{font-size:1rem}
+
+/* movement */
+.study .sheet{touch-action:pan-y}.sheet.held{transition:none;cursor:grabbing;will-change:transform}.ghost{position:fixed;z-index:5;margin:0;overflow:hidden;pointer-events:none;animation:none}.ghost *{animation:none!important}
+.say{position:absolute;top:1.1rem;z-index:2;opacity:0;padding:.3rem .9rem;border:3px solid;border-radius:12px;font:800 1.3rem/1.2 var(--round);background:var(--card);pointer-events:none}.say.yes{left:1.1rem;color:#2c8a4f;transform:rotate(-9deg)}.say.no{right:1.1rem;color:#cf4327;transform:rotate(9deg)}
+.study main,.study #app{overflow-x:clip}body{overflow-x:clip}
+.wave{position:fixed;z-index:8;overflow:hidden;pointer-events:none}.wave i{position:absolute;border-radius:50%;background:currentColor;opacity:.16;transform:translate(-50%,-50%) scale(0);animation:wave .48s ease-out both}@keyframes wave{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+dialog.menu[open]{animation:rise .26s cubic-bezier(.2,.9,.3,1.15)}dialog.menu[open]::backdrop{animation:dim .2s}dialog.zoom[open] img{animation:grow .24s ease-out}@keyframes rise{from{transform:translateY(40px) scale(.96);opacity:0}}@keyframes dim{from{opacity:0}}@keyframes grow{from{transform:scale(.8);opacity:0}}
+#toast{animation:pop .3s cubic-bezier(.2,.9,.3,1.3)}@keyframes pop{from{transform:translate(-50%,24px);opacity:0}}
+.bars i{transform-origin:bottom}.buddy{cursor:pointer}.sc-meadow .cloud{animation:drift 46s ease-in-out infinite alternate}@keyframes drift{from{transform:translateX(-16px)}to{transform:translateX(26px)}}.sc-meadow .flies circle{animation:glow 2.8s ease-in-out infinite}.sc-meadow .flies circle:nth-child(2n){animation-delay:1.1s}.sc-meadow .flies circle:nth-child(3n){animation-delay:1.9s}@keyframes glow{50%{opacity:.15}}.sc-web .lit path:nth-child(5n){animation:glow 5s steps(2) infinite}.sc-web .lit path:nth-child(7n){animation:glow 8s steps(2) 2s infinite}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
