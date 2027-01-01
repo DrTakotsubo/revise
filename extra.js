@@ -73,7 +73,7 @@ Object.assign(ACTIONS, {
     i.addEventListener('change', async () => {
       const f = i.files[0]; i.remove(); if (!f) return; const most = k === 'music' || k === 'open' ? 60 : 15; if (f.size > most * 1e6) return toast(`This file is too big. The limit is ${most} MB.`);
       const blob = new Blob([await f.arrayBuffer()], { type: f.type }), url = URL.createObjectURL(blob), a = new Audio(), fine = await new Promise(r => { a.oncanplay = () => r(true); a.onerror = () => r(false); setTimeout(() => r(false), 8000); a.src = url; a.load(); }); URL.revokeObjectURL(url);
-      if (!fine) return toast('This file cannot be played here. Try an MP3.'); effect?.stop(); await save('meta', meta, 'snd:' + k, { name: f.name.slice(0, 80), blob }); if (!set.sound) { set.sound = true; applySettings(); } keepPlace(); toast(`${MOMENTS[k][0]}: ${f.name}`);
+      if (!fine) return toast('This file cannot be played here. Try an MP3.'); effect?.stop(); await save('meta', meta, 'snd:' + k, { name: f.name.slice(0, 80), blob }); if (!set.sound) { set.sound = true; applySettings(); studySettings(); } keepPlace(); toast(`${MOMENTS[k][0]}: ${f.name}`);
     });
     i.click();
   },

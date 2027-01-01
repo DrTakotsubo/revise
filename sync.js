@@ -17,11 +17,15 @@ const base64 = b => { let s = ''; for (let i = 0; i < b.length; i += 32768) s +=
 
 const numbers = o => isObject(o) && Object.entries(o).every(([g, v]) => isId(g) && Number.isFinite(v));
 const isDoc = d => isObject(d) && d.v === 1 && Number.isFinite(d.cut) && isObject(d.states) && Object.entries(d.states).every(([g, s]) => isId(g) && isObject(s) && Object.values(s).every(Number.isFinite)) && numbers(d.gone) && Array.isArray(d.undone) && d.undone.every(Number.isFinite)
-  && Array.isArray(d.log) && d.log.every(x => Array.isArray(x) && x.length === 6 && isId(x[1]) && x.every((v, i) => i === 1 || Number.isFinite(v))) && isObject(d.mine) && Object.entries(d.mine).every(([g, m]) => isId(g) && isObject(m) && Number.isFinite(m.m) && (m.x === 1 || isMine({ [g]: m }))) && (d.set === null || isObject(d.set) && Number.isFinite(d.set.m) && isObject(d.set.v));
+  && Array.isArray(d.log) && d.log.every(x => Array.isArray(x) && x.length === 6 && isId(x[1]) && x.every((v, i) => i === 1 || Number.isFinite(v))) && isObject(d.mine) && Object.entries(d.mine).every(([g, m]) => isId(g) && isObject(m) && Number.isFinite(m.m) && (m.x === 1 || isMine({ [g]: m }))) && (d.set === null || isObject(d.set) && Number.isFinite(d.set.m) && isObject(d.set.v) && (d.set.t === undefined || isObject(d.set.t) && Object.values(d.set.t).every(Number.isFinite)));
 
+function localSet() {       // a look chosen before it was shared has no time: it counts less than any change, but more than the standard
+  const v = nowSet(), t = setTimes(), std = { ...cleanSettings(), theme: 'scrub' }, keys = sharedKeys().filter(k => t[k] || v[k] !== std[k]); if (!keys.length) return null;
+  const times = Object.fromEntries(keys.map(k => [k, t[k] || 1])); return { m: Math.max(...Object.values(times)), v: Object.fromEntries(keys.map(k => [k, v[k]])), t: times };
+}
 function localDoc() {
   const seen = new Map(); log.forEach(x => seen.set(x[1], x[0]));       // progress from before sync has no time yet: take the best guess
-  const out = { v: 1, cut: meta.get('cut') || 0, states: {}, mine: {}, gone: { ...Object.fromEntries([...gone].map(g => [g, 1])), ...meta.get('goneAt') }, log, undone: meta.get('undone') || [], set: meta.has('setAt') ? { m: meta.get('setAt'), v: Object.fromEntries(STUDY_SETTINGS.map(k => [k, set[k]])) } : null };
+  const out = { v: 1, cut: meta.get('cut') || 0, states: {}, mine: {}, gone: { ...Object.fromEntries([...gone].map(g => [g, 1])), ...meta.get('goneAt') }, log, undone: meta.get('undone') || [], set: localSet() };
   states.forEach((s, g) => { out.states[g] = s.m ? s : { ...s, m: seen.get(g) || s.done || s.on || 1 }; }); mine.forEach((m, g) => { out.mine[g] = m.m ? m : { ...m, m: 1 }; }); Object.entries(meta.get('mineGone') || {}).forEach(([g, m]) => { if (!mine.has(g)) out.mine[g] = { m, x: 1 }; });
   return out;
 }
@@ -32,7 +36,10 @@ async function takeOver(d, before) {       // write into memory at once, then in
   if (d.log.length !== log.length || d.log.some((x, i) => x[0] !== log[i][0])) { const have = new Set(log.map(x => x[0])), keep = new Set(d.log.map(x => x[0])); d.log.forEach(x => { if (!have.has(x[0])) at('log').put(x, x[0]); }); log.forEach(x => { if (!keep.has(x[0])) at('log').delete(x[0]); }); log = d.log; seen = true; }
   const list = Object.entries(d.gone).filter(x => x[1] > 0).map(x => x[0]); if (list.length !== gone.size || list.some(g => !gone.has(g))) { put('gone', list); texts = true; }
   put('goneAt', d.gone); put('mineGone', goneMine); put('undone', d.undone); put('cut', d.cut);
-  if (d.set && d.set.m > (meta.get('setAt') || 0)) { put('setAt', d.set.m); set = cleanSettings({ ...set, ...Object.fromEntries(STUDY_SETTINGS.filter(k => k in d.set.v).map(k => [k, d.set.v[k]])) }); applySettings(); seen = true; }
+  if (d.set) {
+    const t = { ...setTimes() }, v = nowSet(); let other = false; for (const k of sharedKeys()) { const at_ = d.set.t?.[k] ?? d.set.m, x = d.set.v[k]; if (x === undefined || at_ < (t[k] || 0)) continue; t[k] = at_; if (x === v[k]) continue; if (k === 'theme') { if (!Object.hasOwn(THEMES, x)) continue; theme = x; } else { const y = goodSetting(k, x); if (y === undefined) continue; set[k] = y; } other = true; }
+    put('setT', t); if (other) { useTheme(theme); put('setV', nowSet()); seen = true; }
+  }
   if (texts) allCards(); await done; return seen || texts;
 }
 async function syncPictures() {       // pictures never change, so only missing ones move
@@ -70,8 +77,8 @@ window.addEventListener('online', () => sync());
 
 function syncPage() {
   const step = (n, h, t) => `<section class="step"><h2><span class="no">${n}</span>${h}</h2>${t}</section>`;
-  if (link) return up('#/set', 'Settings') + title('Sync', 'Your progress is shared with every device you connect to the same project.') + `<section class="step"><h2>Connected</h2><p>Project: <b>${esc(link.repo)}</b></p><p>${syncLine()}</p><button class="wide go" data-do="syncNow">Sync now</button><button class="wide" data-do="syncOff">Disconnect this device</button></section>
-    <h2>How it works</h2><p>Revise syncs when you open it, in a pause while you study, and when you leave it. If you studied on two devices, both are combined. For each card the latest answer counts.</p><p><b>Synced:</b> progress, heatmap, flags, deleted cards, your own and edited cards, and the settings for reviews and spacing.</p><p><b>Not synced:</b> the card files and the look. Load the same card file once on every device.</p>`;
+  if (link) return up('#/set', 'Settings') + title('Sync', 'Your progress is shared with every device you connect to the same project.') + `<section class="step"><h2>Connected</h2><p>Project: <b>${esc(link.repo)}</b></p><p>${syncLine()}</p><button class="wide go" data-do="syncNow">Sync now</button><button class="wide" data-do="syncOff">Disconnect this device</button></section><div class="list sets" style="margin-top:1rem">${setting('same')}</div>
+    <h2>How it works</h2><p>Revise syncs when you open it, in a pause while you study, and when you leave it. If you studied on two devices, both are combined. For each card the latest answer counts.</p><p><b>Synced:</b> progress, heatmap, flags, deleted cards, your own and edited cards, the theme and all settings.</p><p><b>Not synced:</b> the card files, and the pictures and sounds you chose yourself. Load the same card file once on every device.</p>`;
   return up('#/set', 'Settings') + title('Sync between devices', 'Revise keeps your progress in a private project in your own GitHub account. It is free.') +
     step(1, 'Make a private project', '<p>Skip this if you already have one. Keep the name <b>revise-progress</b> and choose <b>Private</b>. Then press <b>Create repository</b>.</p><a class="btn wide" target="_blank" rel="noopener noreferrer" href="https://github.com/new?name=revise-progress&visibility=private&description=Progress%20of%20Revise">Open GitHub</a>') +
     step(2, 'Make a key for it', '<p>Under <b>Repository access</b> choose <b>Only select repositories</b> and pick <b>revise-progress</b>. Under <b>Permissions</b> add <b>Contents</b> with <b>Read and write</b>. Press <b>Generate token</b> and copy it.</p><a class="btn wide" target="_blank" rel="noopener noreferrer" href="https://github.com/settings/personal-access-tokens/new?name=Revise&description=Sync%20of%20Revise&contents=write&expires_in=366">Make the key</a>') +

@@ -8,6 +8,7 @@ const PANELS = {
 };
 const SETTINGS = {
   palette: { p: 'theme', t: 'pick', d: 'clay', o: { clay: 'Clay and olive', forest: 'Forest floor', desert: 'Desert dusk', coffee: 'Coffee', stone: 'River stone', harvest: 'Harvest' }, n: 'Colours of Earth' },       // chosen under the theme, not in a panel
+  same: { p: 'sync', t: 'on', d: true, n: 'Same settings on all my devices', h: 'Theme, name and every setting. Off: this device keeps its own look, and only the settings for reviews and spacing are shared.' },       // shown on the sync page
   name: { p: 'look', t: 'text', d: '', most: 30, n: 'My name', h: 'Shown after the greeting on Today. Leave it empty for no name.' },
   mode: { p: 'look', t: 'pick', d: 'auto', o: { auto: 'Same as my device', light: 'Always light', dark: 'Always dark' }, n: 'Light or dark' },
   size: { p: 'look', t: 'slide', d: 100, min: 80, max: 150, step: 5, u: '%', n: 'Text size' },

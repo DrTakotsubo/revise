@@ -175,7 +175,7 @@ async function load(file) {
     const old = [...states.keys()], t = db.transaction(['states', 'mine', 'log'], 'readwrite'), done = finished(t), log2 = p.log || [];
     for (const [name, map, from] of [['states', states, p.states], ['mine', mine, p.mine || {}]]) { const s = t.objectStore(name); s.clear(); map.clear(); Object.entries(from).forEach(([g, v]) => { s.put(v, g); map.set(g, v); }); }
     const l = t.objectStore('log'); l.clear(); log2.forEach(x => l.put(x, x[0])); await done; log = log2;
-    if (p.settings) { set = cleanSettings(p.settings); applySettings(); }
+    if (p.settings) { set = cleanSettings(p.settings); applySettings(); studySettings(); }
     await storeOwnPics(p.pics); await setGone(p.gone || []); if (meta.has('anki')) await save('meta', meta, 'anki', { ...meta.get('anki'), notes: {} }); if (link) await replaced(Object.keys(p.states), old); allCards(); past.length = 0; cur = null; go('#/');
   } else alert(`${file.name || 'This'} is not a card file or a backup from this app. It was skipped.`);
 }
@@ -553,8 +553,8 @@ const ACTIONS = {
     const d = document.createElement('dialog'), big = new Image(); big.src = img.src; big.alt = img.alt; d.className = 'zoom'; d.setAttribute('aria-label', 'Picture, tap to close'); d.append(big);
     d.addEventListener('click', () => d.close()); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
   },
-  theme(b) { spread(b, () => { useTheme(b.dataset.t); render(); $app.querySelector('[aria-checked=true]').focus({ preventScroll: true }); }); },
-  palette(b) { spread(b, () => { set.palette = b.dataset.k; applySettings(); const y = scrollY; render(); scrollTo(0, y); $app.querySelector('.palettes [aria-checked=true]').focus({ preventScroll: true }); }); },
+  theme(b) { spread(b, () => { useTheme(b.dataset.t); studySettings(); render(); $app.querySelector('[aria-checked=true]').focus({ preventScroll: true }); }); },
+  palette(b) { spread(b, () => { set.palette = b.dataset.k; applySettings(); studySettings(); const y = scrollY; render(); scrollTo(0, y); $app.querySelector('.palettes [aria-checked=true]').focus({ preventScroll: true }); }); },
   file: () => $file.click(), backup,
   demo(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.querySelector('small').textContent = on ? 'Added to daily reviews (only an example)' : ''; },
   show() { open = true; render(); cue('show'); },

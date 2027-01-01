@@ -247,7 +247,13 @@ function stats() {
 }
 
 // ---------- settings ----------
-function studySettings() { save('meta', meta, 'setAt', Date.now()); touched(); }
+// Every changed setting gets its time, so the sync can combine two devices. setV: the values when this was last looked at.
+const nowSet = () => { const { same, ...x } = set; return { ...x, theme }; }, sharedKeys = () => set.same ? Object.keys(nowSet()) : STUDY_SETTINGS;
+const setTimes = () => meta.get('setT') || (meta.has('setAt') ? Object.fromEntries(STUDY_SETTINGS.map(k => [k, meta.get('setAt')])) : {});
+function studySettings() {
+  const v = nowSet(), old = meta.get('setV') || v, t = { ...setTimes() }, on = new Set(sharedKeys()), at = Date.now(); let n = 0; for (const k of Object.keys(v)) if (v[k] !== old[k] && on.has(k)) { t[k] = at; n++; }
+  save('meta', meta, 'setV', v); if (n) save('meta', meta, 'setT', t); touched();
+}
 function setting(k) {
   const s = SETTINGS[k], v = set[k], id = `id="s-${k}" data-set="${k}"`, help = s.h ? `<small id="h-${k}">${s.h}</small>` : '', by = s.h ? `aria-describedby="h-${k}"` : '';
   const box = { on: () => `<input type="checkbox" role="switch" ${id} ${by} ${v ? 'checked' : ''}>`, num: () => `<span class="unit"><input type="number" inputmode="numeric" ${id} ${by} value="${v}" min="${s.min}" max="${s.max}">${s.u || ''}</span>`,
@@ -388,7 +394,7 @@ $app.addEventListener('change', e => {
   const s = SETTINGS[k], x = e.target, v = goodSetting(k, s.t === 'on' ? x.checked : s.t === 'num' || s.t === 'slide' ? (x.value.trim() === '' ? NaN : +x.value) : x.value.trim());
   x.setAttribute('aria-invalid', v === undefined);
   if (v === undefined) return toast(s.t === 'steps' ? 'Write waits like 1m 10m or 1d.' : s.t === 'weights' ? 'These are not FSRS parameters. Paste all 21 numbers, or leave it empty.' : `Please write a whole number from ${s.min} to ${s.max}.`);
-  set[k] = v; applySettings(); if (['reviews', 'spacing', 'hard'].includes(s.p)) studySettings(); if (k === 'buddy' || k === 'confetti') { const y = scrollY; render(); scrollTo(0, y); }
+  set[k] = v; applySettings(); studySettings(); if (k === 'buddy' || k === 'confetti') { const y = scrollY; render(); scrollTo(0, y); }
 });
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) studyExtras(document.body.classList.contains('study')); });
