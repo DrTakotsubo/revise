@@ -49,6 +49,8 @@ The same guide is in the app under **How it works**.
 - **Solved by mistake:** tap the ✓ in the chapter, or Search > Solved lately.
 - **Start a part again:** a subject, chapter or deck, with undo.
 - **Sounds and music:** built in, or your own files for each moment (MP3, M4A, WAV and FLAC work everywhere).
+- **Radio:** your own files as stations, to switch between while you study.
+- **Letters:** choose the font of the whole app, or load your own font file.
 - **Statistics:** under Progress.
 
 Not included: opening Anki's own `.apkg` files.
@@ -61,7 +63,7 @@ Not included: opening Anki's own `.apkg` files.
 
 ## Themes
 
-Tap **Theme** on the Today page: **Earth** (six earthy palettes), **Meadow** (hand-drawn hills and paper), **Web City** (comic book red and blue), **Arc Armour** (red and gold metal with a glowing core) or **Pocket Quest** (tall grass and a small companion). Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
+Tap **Theme** on the Today page: **Earth** (six earthy palettes), **Meadow** (hand-drawn hills and paper), **Web City** (comic book red and blue), **Arc Armour** (red and gold metal with a glowing core), **Pocket Quest** (tall grass and a small companion) or **Street Missions** (sunset, palms, wanted stars and a mission-passed screen; each effect can be switched off). Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
 
 ## Keep your progress safe
 

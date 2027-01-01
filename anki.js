@@ -201,6 +201,6 @@ function phoneBack() {
 let widgetLater; function phoneWidget() { clearTimeout(widgetLater); widgetLater = setTimeout(() => { if (db) native.widget(JSON.stringify(widgetData())); }, 400); }
 if (native) { window.addEventListener('hashchange', phoneWidget); document.addEventListener('visibilitychange', () => { if (document.hidden && db) native.widget(JSON.stringify(widgetData())); }); }
 
-openDb().then(() => { if (!meta.has('setV')) save('meta', meta, 'setV', nowSet()); render(); opened_(); sync(); if (native) { phoneWidget(); ankiSync(); updateCheck(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
+openDb().then(() => { if (meta.has('font:own')) useFont(meta.get('font:own')).catch(() => {}); if (!meta.has('setV')) save('meta', meta, 'setV', nowSet()); render(); opened_(); sync(); if (native) { phoneWidget(); ankiSync(); updateCheck(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
 if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
 if ('serviceWorker' in navigator && !native) navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});

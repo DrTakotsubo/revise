@@ -47,7 +47,21 @@ function cue(k, always) {
   for (const [f, at, len] of TONES[k] || []) { const o = c.createOscillator(), g = c.createGain(); o.type = k === 'wrong' ? 'triangle' : 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(1, t + at + .015); g.gain.exponentialRampToValueAtTime(.001, t + at + len + .12); o.connect(g).connect(out); o.start(t + at); o.stop(t + at + len + .15); }
   effect = { stop: () => out.disconnect() };
 }
-function musicOn() { const s = sound('music'); if (!set.sound || music || typeof s !== 'object' || document.hidden) return; music = playFile(s.blob, set.musicVol, true); }
+// Radio: the user's own files as stations ('radio:<number>' in the meta store). A station goes on while nobody listens, like a real one.
+const stations = () => [...meta.keys()].filter(k => k.startsWith('radio:')).sort((a, b) => a.slice(6) - b.slice(6)), onAir = () => { const k = meta.get('station'); return k === 'off' ? null : meta.has(k) ? k : stations()[0] || null; };
+function musicOn() {
+  const radio = set.radio && stations().length, k = radio && onAir(), s = radio ? k && meta.get(k) : sound('music'); if (!set.sound || music || !s || typeof s !== 'object' || document.hidden) return; music = playFile(s.blob, set.musicVol, true);
+  if (radio) { const a = music.el, tune_ = () => { if (Number.isFinite(a.duration) && a.duration > 0) a.currentTime = Date.now() / 1000 % a.duration; }; a.readyState ? tune_() : a.addEventListener('loadedmetadata', tune_, { once: true }); }
+}
+const radioName = k => k ? meta.get(k).name.replace(/\.\w+$/, '') : 'Radio off';
+// ---------- Street Missions ----------
+const cash = () => 10 * (log.filter(x => x[2] > 1).length + [...states.values()].filter(s => s.done && !inReviews(s)).length), wanted = () => Math.min(5, answersOn(dayOf(Date.now())).slice(0, 10).filter(x => x[2] === 1).length);
+function hud() {       // above the card: wanted stars and the radio
+  const n = wanted(), stars = city('gStars') ? `<span class="wanted" role="img" aria-label="Wanted level ${n} of 5">${'★'.repeat(5).split('').map((x, i) => `<i class="${i < n ? 'on' : ''}">${x}</i>`).join('')}</span>` : '', radio = set.sound && set.radio && stations().length ? `<button class="station" data-do="station" aria-label="Radio: ${esc(radioName(onAir()))}. Next station">♪ ${esc(radioName(onAir()))}</button>` : '';
+  return stars || radio ? `<div class="hud">${radio}${stars}</div>` : '';
+}
+function flash(text, cls, ms) { if (!moving()) return; document.querySelector('.flash')?.remove(); const d = document.createElement('div'); d.className = 'flash ' + cls; d.setAttribute('aria-hidden', 'true'); d.innerHTML = `<b>${text}</b>`; document.body.append(d); setTimeout(() => d.remove(), ms); }
+function effect_(knew) { if (knew ? city('gPlus') : city('gWasted')) flash(knew ? '+$10' : 'Wasted', knew ? 'plus' : 'wasted', knew ? 900 : 850); }
 function musicOff() { music?.stop(); music = null; }
 // Music for opening the app. A browser allows sound only after the first touch; the Android app plays at once.
 async function opened_() {
@@ -63,21 +77,51 @@ function soundPage(study) {       // after every drawn page
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { leftAt = Date.now(); music?.pause(); effect?.stop(); tuneOff(); } else if (leftAt && Date.now() - leftAt > 600000 && !studying) opened_(); else if (music) { audio(); music.go(); } });
 for (const e of ['pointerup', 'touchend', 'keydown']) addEventListener(e, () => { if (set.sound) audio(); }, { passive: true, capture: true });       // phones allow sound only after a touch
+const soundsOn = () => { if (!set.sound) { set.sound = true; applySettings(); studySettings(); } };
+function pickAudio(most, many) {       // -> [{name, blob}], only files this device can play
+  return new Promise(done => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'audio/*'; i.multiple = many; i.hidden = true; document.body.append(i); i.addEventListener('cancel', () => { i.remove(); done([]); });
+    i.addEventListener('change', async () => {
+      const out = []; i.remove(); for (const f of i.files) {
+        if (f.size > most * 1e6) { toast(`${f.name} is too big. The limit is ${most} MB.`); continue; }
+        const blob = new Blob([await f.arrayBuffer()], { type: f.type }), url = URL.createObjectURL(blob), a = new Audio(), fine = await new Promise(r => { a.oncanplay = () => r(true); a.onerror = () => r(false); setTimeout(() => r(false), 8000); a.src = url; a.load(); }); URL.revokeObjectURL(url);
+        fine ? out.push({ name: f.name.slice(0, 80), blob }) : toast(`${f.name} cannot be played here. Try an MP3.`);
+      } done(out);
+    });
+    i.click();
+  });
+}
+const radioList = () => `<h2>Radio stations</h2><p class="soft">Each file is one station, for example a long mix. While you study, the radio button above the card goes to the next one. A station goes on while you are away.</p>${stations().length ? `<div class="list sets">${stations().map(k => `<div class="set"><span>${esc(radioName(k))}</span><button data-do="radioDrop" data-k="${k}" aria-label="Remove ${esc(radioName(k))}">Remove</button></div>`).join('')}</div>` : ''}<button class="wide" data-do="radioAdd">Add stations</button>`;
 const soundList = () => `<h2>Your sounds</h2><p class="soft">Choose a file for any moment. MP3, M4A (AAC), WAV and FLAC work everywhere. Files stay on this device and are not in the backup.</p><div class="list sets">${Object.entries(MOMENTS).map(([k, [n, text]]) => { const s = sound(k), own = typeof s === 'object', b = (what, t) => `<button data-do="snd${what}" data-k="${k}" aria-label="${t}: ${n}">${t}</button>`;
-  return `<div class="set snd"><span><b>${n}</b><small>${text}</small><small class="now">${own ? esc(s.name) : s === 'built' ? 'Built-in sound' : 'No sound'}</small></span><span class="snd-btn">${s === 'off' ? '' : b('Play', 'Play')}${b('File', own ? 'Change' : 'Choose file')}${own || s === 'off' && k !== 'music' ? b('Built', k === 'music' ? 'Remove' : 'Built-in') : ''}${s === 'off' || k === 'music' ? '' : b('Off', 'None')}</span></div>`; }).join('')}</div><p class="soft">On an iPhone the silent switch can mute these sounds.</p>`;
+  return `<div class="set snd"><span><b>${n}</b><small>${text}</small><small class="now">${own ? esc(s.name) : s === 'built' ? 'Built-in sound' : 'No sound'}</small></span><span class="snd-btn">${s === 'off' ? '' : b('Play', 'Play')}${b('File', own ? 'Change' : 'Choose file')}${own || s === 'off' && k !== 'music' ? b('Built', k === 'music' ? 'Remove' : 'Built-in') : ''}${s === 'off' || k === 'music' ? '' : b('Off', 'None')}</span></div>`; }).join('')}</div><p class="soft">On an iPhone the silent switch can mute these sounds.</p>${radioList()}`;
 Object.assign(ACTIONS, {
   sndPlay(b) { const k = b.dataset.k, was = effect; if (b.textContent === 'Stop') { was?.stop(); effect = null; b.textContent = 'Play'; return; } tuneOff(); if (k === 'music') { was?.stop(); effect = playFile(sound(k).blob, set.musicVol, false); } else cue(k, true); if (typeof sound(k) === 'object') { b.textContent = 'Stop'; effect.el.addEventListener('ended', () => { b.textContent = 'Play'; }); } },
   async sndOff(b) { effect?.stop(); await save('meta', meta, 'snd:' + b.dataset.k, 'off'); keepPlace(); }, async sndBuilt(b) { effect?.stop(); await save('meta', meta, 'snd:' + b.dataset.k); keepPlace(); },
-  sndFile(b) {
-    const k = b.dataset.k, i = document.createElement('input'); i.type = 'file'; i.accept = 'audio/*'; i.hidden = true; document.body.append(i); i.addEventListener('cancel', () => i.remove());
-    i.addEventListener('change', async () => {
-      const f = i.files[0]; i.remove(); if (!f) return; const most = k === 'music' || k === 'open' ? 60 : 15; if (f.size > most * 1e6) return toast(`This file is too big. The limit is ${most} MB.`);
-      const blob = new Blob([await f.arrayBuffer()], { type: f.type }), url = URL.createObjectURL(blob), a = new Audio(), fine = await new Promise(r => { a.oncanplay = () => r(true); a.onerror = () => r(false); setTimeout(() => r(false), 8000); a.src = url; a.load(); }); URL.revokeObjectURL(url);
-      if (!fine) return toast('This file cannot be played here. Try an MP3.'); effect?.stop(); await save('meta', meta, 'snd:' + k, { name: f.name.slice(0, 80), blob }); if (!set.sound) { set.sound = true; applySettings(); studySettings(); } keepPlace(); toast(`${MOMENTS[k][0]}: ${f.name}`);
-    });
-    i.click();
+  async sndFile(b) {
+    const k = b.dataset.k, [f] = await pickAudio(k === 'music' || k === 'open' ? 60 : 15, false); if (!f) return;
+    effect?.stop(); await save('meta', meta, 'snd:' + k, f); soundsOn(); keepPlace(); toast(`${MOMENTS[k][0]}: ${f.name}`);
   },
+  async radioAdd() { const list = await pickAudio(60, true); if (!list.length) return; let n = Math.max(0, ...stations().map(k => +k.slice(6))); for (const f of list) await save('meta', meta, 'radio:' + ++n, f); soundsOn(); keepPlace(); toast(`${plural(list.length, 'station')} added`); },
+  async radioDrop(b) { if (!confirm(`Remove the station ${radioName(b.dataset.k)}?`)) return; await save('meta', meta, b.dataset.k); keepPlace(); },
+  async station() { const all = [...stations(), 'off'], k = all[(all.indexOf(onAir() || 'off') + 1) % all.length]; await save('meta', meta, 'station', k); musicOff(); musicOn(); const h = $app.querySelector('.hud'); if (h) h.outerHTML = hud(); flash(esc(radioName(onAir())), 'tuned', 1300); },
 });
 function keepPlace() { const y = scrollY; render(); scrollTo(0, y); }
 $app.addEventListener('input', e => { const k = e.target.dataset?.set; if (k === 'musicVol') { music?.loud(+e.target.value); tune?.loud(+e.target.value); if (effect?.loud) effect.loud(+e.target.value); } });
 $app.addEventListener('change', e => { const k = e.target.dataset?.set; if (k === 'sound' && set.sound || k === 'soundVol') cue('right', true); });
+
+// ---------- the user's own font, for the whole app ('font:own' in the meta store) ----------
+async function useFont(f) { const face = await new FontFace('ReviseOwn', await f.blob.arrayBuffer()).load(); for (const x of [...document.fonts]) if (x.family === 'ReviseOwn') document.fonts.delete(x); document.fonts.add(face); }
+const fontBox = () => { const f = meta.get('font:own'); return `<h2>My own font</h2><p class="soft">${f ? `Loaded: <b>${esc(f.name)}</b>` : 'Load a TTF, OTF or WOFF2 file, for example one you downloaded.'} The file stays on this device.</p><button class="wide" data-do="fontFile">${f ? 'Choose another font file' : 'Choose a font file'}</button>${f ? '<button class="wide" data-do="fontDrop">Remove my font</button>' : ''}`; };
+function setFace(v) { set.face = v; applySettings(); studySettings(); keepPlace(); }
+Object.assign(ACTIONS, {
+  fontFile() {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.ttf,.otf,.woff,.woff2'; i.hidden = true; document.body.append(i); i.addEventListener('cancel', () => i.remove());
+    i.addEventListener('change', async () => {
+      const f = i.files[0]; i.remove(); if (!f) return; if (f.size > 10e6) return toast('This file is too big. The limit is 10 MB.');
+      const own = { name: f.name.slice(0, 80), blob: new Blob([await f.arrayBuffer()]) }; try { await useFont(own); } catch { return toast('This is not a font that works here. Try a TTF or OTF file.'); }
+      await save('meta', meta, 'font:own', own); setFace('own'); toast(`Font: ${f.name}`);
+    });
+    i.click();
+  },
+  async fontDrop() { await save('meta', meta, 'font:own'); setFace('theme'); },
+});
