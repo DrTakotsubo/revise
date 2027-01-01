@@ -1,0 +1,96 @@
+'use strict';
+// Exchanging progress with the Anki on the user's laptop, through the add-on AnkiConnect. Only in the Android app: a web page may not ask other computers.
+// Anki plans the reviews: new answers from Revise are given to Anki, and the plan Anki makes of them comes back. What changed is found by comparing both sides with the last exchange.
+const asks = new Map(); let askId = 0, ankiBusy = false, ankiNote = '';
+window.nativeReply = (id, code, body) => { asks.get(id)?.(code, body); asks.delete(id); };
+const ask = (path, body, key = '') => new Promise((ok, no) => {
+  asks.set(++askId, (code, t) => { if (!code) return no(Error('The laptop does not answer. Is it on, with Anki open and Tailscale running on both?')); if (code === 401 || code === 403) return no(Error('AnkiConnect does not accept the key.')); try { ok(JSON.parse(t)); } catch { no(Error(code === 502 ? 'The laptop answers, but Anki is not open.' : `The laptop answered ${code}.`)); } });
+  native.post(askId, meta.get('anki').address + path, key, JSON.stringify(body));
+});
+async function anki(action, params = {}) { const r = await ask('/', { action, version: 6, key: meta.get('anki').key, params }); if (r.error) throw Error(/key/.test(r.error) ? 'AnkiConnect does not accept the key.' : 'Anki: ' + r.error); return r.result; }
+async function ankiCards(ids) {       // full card states, in pieces
+  const out = new Map(); for (let i = 0; i < ids.length; i += 200) { const r = await ask('/api/v1', { jsonrpc: '2.0', id: 1, method: 'cards.getMany', params: { ids: ids.slice(i, i + 200).map(String) } }, meta.get('anki').key); if (r.error) throw Error('Anki: ' + r.error.message); r.result.items.forEach(x => { if (x.result) out.set(+x.result.id, x.result); }); } return out;
+}
+let TOP = '';       // name of the main deck, sent along with the list of cards
+const wrongDeck = k => `${TOP}::2 Fact Cards::${k === 'p' ? 'Image cards' : 'Lookalikes'}`;
+function kindsOf() { const k = new Map(); whole.forEach(p => { p.chapters.forEach(c => c.q.forEach(q => k.set(q[0], 'q'))); Object.keys(p.facts).forEach(g => k.set(g, 'f')); p.looks.forEach(q => k.set(q[0], 'l')); allPics(p).forEach(q => k.set(q[0], 'p')); }); return k; }
+const reviseSig = s => { if (!s) return ''; const { m, bury, ...x } = s; return Object.keys(x).length ? text({ ...x, on: x.on === undefined ? undefined : 1, done: x.done === undefined ? undefined : 1, s: x.s && +x.s.toFixed(2), d: x.d && +x.d.toFixed(2) }) : ''; };
+const ankiSig = c => c.solved ? 'solved' : [c.scheduling.type, c.scheduling.queue === 'suspended' ? 1 : 0, c.scheduling.due.day ?? c.scheduling.due.at ?? '', c.scheduling.lapses, c.flags, c.scheduling.repetitions].join();
+
+function fromAnki(c, k, seen, today, old) {       // an Anki card as a Revise state; seen: its answers
+  const x = c.scheduling, st = {}, off = x.queue === 'suspended', moved = c.deck.name.startsWith(`${TOP}::2 `); if (c.flags > 0 && c.flags < 5) st.flag = c.flags;
+  if (k === 'q' || (k !== 'f' && !moved && x.type === 'new')) { if (off || x.type !== 'new') st.done = old?.done || Date.now(); return st; }
+  if (x.type === 'new') { if (!off) st.on = old?.on || Date.now(); return st; }
+  const times = seen.filter(r => r.ease > 0).map(r => r.id).sort((a, b) => a - b), last = times.at(-1) || Date.parse(c.modifiedAt), rev = x.type === 'review', again = x.type === 'relearning';
+  Object.assign(st, { on: old?.on || times[0] || last, first: dayOf(times[0] || last), last: dayOf(last), s: x.fsrsMemory?.stabilityDays || Math.max(1, x.intervalDays), d: x.fsrsMemory?.difficulty || 5, lapses: x.lapses, re: again ? 1 : 0, step: -1, due: 0 });
+  if (rev) st.due = dayOf(Date.now()) + ((x.due.day ?? today) - today); else { const n = (again ? cfg.resteps : cfg.steps).length; st.step = Math.max(0, n - Math.max(1, x.remainingSteps % 1000)); st.due = x.due.at ? Date.parse(x.due.at) : Date.now() + Math.max(0, x.due.day - today) * 86400000; }
+  if (off) st.susp = 1; return st;
+}
+async function ankiSync(asked = false) {
+  const A = meta.get('anki'); if (!native || !A || ankiBusy || !db) return; ankiBusy = true; showAnki('Exchanging with Anki…'); const began = Date.now(); let changed = false;
+  try {
+    const list = JSON.parse(atob(await anki('retrieveMediaFile', { filename: '_revise-ids.json' }) || 'bnVsbA==')); if (!isObject(list) || list.v !== 1 || !isObject(list.ids) || !isText(list.top) || /["\\]/.test(list.top)) throw Error('The list of cards is missing in Anki.'); TOP = list.top;
+    let cloud = true; try { await anki('sync'); } catch (e) { if (!e.message.startsWith('Anki:')) throw e; cloud = false; }       // brings what was done in AnkiDroid
+    const kinds = kindsOf(), idOf = new Map(Object.entries(list.ids).filter(([g]) => kinds.has(g))), guidOf = new Map([...idOf].map(([g, c]) => [c, g])), today = dayOf(Date.now()) - dayOf(list.crt * 1000), find = q => anki('findCards', { query: q }), deck = n => `"deck:${TOP}::${n}"`;
+    const [facts, rest, quiz] = [await find(`${deck('2 Fact Cards')} -is:suspended`), await find(`"deck:${TOP}" (-is:new or -flag:0)`), await find(`(${deck('1 Section Questions')} or ${deck('3 Image Quiz')} or ${deck('4 Lookalikes')}) is:suspended is:new`)];
+    const now = new Map(); for (const [id, c] of await ankiCards([...new Set([...facts, ...rest])].filter(id => guidOf.has(id)))) now.set(guidOf.get(id), c); quiz.forEach(id => { const g = guidOf.get(id); if (g && !now.has(g)) now.set(g, { solved: true }); });
+    const snap = A.snap || {}, done = new Set(A.seen || []), fresh = log.filter(x => !done.has(x[0]) && idOf.has(x[1])), answers = new Map(); fresh.forEach(x => answers.set(x[1], [...(answers.get(x[1]) || []), x]));
+    const push = [], pull = []; for (const g of new Set([...now.keys(), ...states.keys(), ...Object.keys(snap)])) {
+      if (!idOf.has(g) || gone.has(g)) continue; const [a0 = '', r0 = ''] = snap[g] || [], c = now.get(g), a = c && !(c.scheduling?.type === 'new' && c.scheduling.queue === 'suspended' && kinds.get(g) === 'f' && !c.flags) ? ankiSig(c) : '', r = reviseSig(states.get(g)), theirs = a !== a0, ours = r !== r0 || answers.has(g);
+      if (ours && (!theirs || answers.has(g) || (states.get(g)?.m || 0) >= (c?.modifiedAt ? Date.parse(c.modifiedAt) : 0))) push.push(g); else if (theirs) pull.push(g);
+    }
+    // Revise -> Anki
+    const on = [], off = [], reset = [], flags = {}, move = { p: [], l: [] }, plan = new Map(), stop = [];
+    for (const g of push) {
+      const s = states.get(g) || {}, id = idOf.get(g), k = kinds.get(g), c = now.get(g), isNew = !c || c.solved || c.scheduling.type === 'new', offNow = c ? c.solved || c.scheduling.queue === 'suspended' : k === 'f', want = inReviews(s);
+      if (k !== 'q' && k !== 'f' && want && !(c?.deck?.name || '').startsWith(`${TOP}::2 `)) move[k].push(id);
+      if (k === 'q' || (!want && k !== 'f')) { if (isNew && !!s.done !== offNow) (s.done ? off : on).push(id); }
+      else if (!want) { if (!offNow) off.push(id); }
+      else { if (offNow) on.push(id); if (!isNew && s.s === undefined) reset.push(id); if (s.susp) stop.push(id); else if (!answers.has(g) && s.step === -1 && !isNew && today + s.due - dayOf(Date.now()) !== c.scheduling.due.day) { const d = String(Math.max(0, s.due - dayOf(Date.now()))); plan.set(d, [...(plan.get(d) || []), id]); } }
+      const f = s.flag || 0; if (f !== (c?.flags || 0) && !(c?.flags > 4 && !f)) (flags[f] ||= []).push(id);
+    }
+    if (on.length) await anki('unsuspend', { cards: on }); for (const k of ['p', 'l']) if (move[k].length) await anki('changeDeck', { cards: move[k], deck: wrongDeck(k) }); if (reset.length) await anki('forgetCards', { cards: reset });
+    const inOrder = fresh.filter(x => push.includes(x[1])), given = Date.now(); for (let i = 0; i < inOrder.length; i += 50) { const part = inOrder.slice(i, i + 50), r = await anki('answerCards', { answers: part.map(x => ({ cardId: idOf.get(x[1]), ease: x[2] })) }); part.forEach((x, j) => { if (r[j]) done.add(x[0]); }); A.seen = [...done]; await save('meta', meta, 'anki', A); }       // saved after every piece, so an answer is never given twice
+    for (const [d, ids] of plan) await anki('setDueDate', { cards: ids, days: d }); for (const [f, ids] of Object.entries(flags)) for (const id of ids) await anki('setSpecificValueOfCard', { card: id, keys: ['flags'], newValues: [+f] }); const end = [...off, ...stop]; if (end.length) await anki('suspend', { cards: end });
+    // Anki -> Revise: what changed there, and Anki's plan for what was just answered
+    const after = await ankiCards([...new Set([...push, ...pull])].filter(g => now.get(g)?.scheduling || push.includes(g)).map(g => idOf.get(g))), back = new Set([...pull, ...answers.keys()].filter(g => idOf.has(g) && !gone.has(g))), seen = {}; const ask2 = [...back].filter(g => after.get(idOf.get(g))?.scheduling.type !== 'new').map(g => idOf.get(g)); for (let i = 0; i < ask2.length; i += 200) Object.assign(seen, await anki('getReviewsOfCards', { cards: ask2.slice(i, i + 200) }));
+    const next = { ...snap }, put = [];
+    for (const g of new Set([...push, ...pull])) {
+      const c = after.get(idOf.get(g)), k = kinds.get(g); if (back.has(g)) { const rows = seen[idOf.get(g)] || [], st = c ? fromAnki(c, k, rows, today, states.get(g)) : now.get(g)?.solved ? { done: states.get(g)?.done || Date.now() } : {}; put.push(setState(g, Object.keys(st).length ? st : undefined)); changed = true;
+        for (const r of rows) if (r.ease > 0 && r.type < 3 && !done.has(r.id)) { done.add(r.id); if (r.id < given || !answers.has(g)) { const e = [r.id, g, r.ease, r.type === 1 ? 1 : 0, Math.min(60000, r.time), Math.max(0, r.lastIvl)]; if (!log.some(x => x[0] === r.id)) { log.push(e); put.push(save('log', new Map(), r.id, e)); } } } }
+      const a = c ? (c.scheduling.type === 'new' && c.scheduling.queue === 'suspended' ? (k === 'f' ? (c.flags ? ankiSig(c) : '') : c.flags ? ankiSig(c) : 'solved') : k !== 'f' && c.scheduling.type === 'new' && !c.flags && !c.deck.name.startsWith(`${TOP}::2 `) ? '' : ankiSig(c)) : now.get(g)?.solved ? 'solved' : '', r = reviseSig(states.get(g)); if (a || r) next[g] = [a, r]; else delete next[g];
+    }
+    log.sort((x, y) => x[0] - y[0]); await Promise.all(put); if (cloud && (push.length || !A.at)) await anki('sync').catch(() => {});
+    Object.assign(A, { snap: next, seen: [...done], at: Date.now(), sent: push.length, got: pull.length }); await save('meta', meta, 'anki', A); showAnki(''); if (asked) toast(`Anki: ${plural(push.length, 'card')} sent, ${plural(pull.length, 'card')} received${cloud ? '' : '. Anki could not sync with your account.'}`);
+  } catch (e) { showAnki(e.message); if (asked) toast(e.message); } finally { ankiBusy = false; }
+  if (changed && !STUDY.includes(route().page) && !['new', 'edit', 'find', 'set', 'pic', 'del'].includes(route().page)) { const y = scrollY; render(); scrollTo(0, y); }
+}
+const ankiLine = () => { const A = meta.get('anki'); return !native || !A ? '' : `<span class="anki-line sync-line" role="status">${ankiNote ? esc(ankiNote) : A.at ? `Anki: exchanged ${ago(A.at)}` : 'Anki: not exchanged yet'}</span>`; };
+function showAnki(note) { ankiNote = note; document.querySelectorAll('.anki-line').forEach(x => { x.outerHTML = ankiLine(); }); }
+function ankiPage() {
+  const A = meta.get('anki'); if (!native) return up('#/set', 'Settings') + title('Anki on my laptop', 'This works only in the Android app.');
+  return up('#/set', 'Settings') + title('Anki on my laptop', 'Exchanges progress with Anki, which syncs with AnkiWeb and AnkiDroid.') + (A ? `<section class="step"><h2>Connected</h2><p>${esc(A.address)}</p><p>${ankiLine()}</p><button class="wide go" data-do="ankiNow">Exchange now</button><button class="wide" data-do="ankiOff">Disconnect</button></section>
+    <h2>Good to know</h2><p>The laptop must be on, with Anki open and no review running, and Tailscale on in both. Revise tries it when you open the app. Anki plans the next dates, so they can differ a little from what the button said.</p><p>Exchange at least once a day: Anki counts an answer on the day it receives it.</p>`
+    : `<label class="field">Address<input type="text" id="k-a" placeholder="https://….ts.net:8444" autocapitalize="off" autocomplete="off" spellcheck="false"></label><label class="field">Key<input type="password" id="k-k" autocomplete="off"></label><button class="wide go" data-do="ankiOn">Connect</button><p class="soft">You get both from the laptop.</p>`);
+}
+Object.assign(ACTIONS, {
+  ankiNow: () => ankiSync(true),
+  async ankiOn(b) {
+    const address = document.getElementById('k-a').value.trim().replace(/\/$/, ''), k = document.getElementById('k-k').value.trim(); if (!/^https:\/\/[\w.-]+\.ts\.net(:\d+)?$/.test(address)) return toast('The address looks like https://name.ts.net:8444'); if (!k) return toast('Please write the key.');
+    b.disabled = true; meta.set('anki', { address, key: k }); try { await anki('version'); await save('meta', meta, 'anki', meta.get('anki')); render(); await ankiSync(true); render(); } catch (e) { meta.delete('anki'); b.disabled = false; toast(e.message); }
+  },
+  async ankiOff() { if (!confirm('Disconnect from Anki? Nothing is deleted on either side.')) return; await save('meta', meta, 'anki'); ankiNote = ''; render(); },
+});
+if (native) document.addEventListener('visibilitychange', () => { const A = meta.get('anki'); if (A && !document.hidden && Date.now() - (A.at || 0) > 600000) ankiSync(); });
+
+// Android's back button: close a menu, else go up one page; 0 = leave the app
+function phoneBack() {
+  const d = document.querySelector('dialog[open]'), up_ = $app.querySelector('[data-back], a.btn.plain[href^="#/"]'); if (d) { d.close(); return 1; } if (up_) { up_.click(); return 1; } if (route().page) { location.hash = '#/'; return 1; } return 0;
+}
+// Android widget: the app keeps the numbers of the last visit
+let widgetLater; function phoneWidget() { clearTimeout(widgetLater); widgetLater = setTimeout(() => { if (db) native.widget(JSON.stringify(widgetData())); }, 400); }
+if (native) { window.addEventListener('hashchange', phoneWidget); document.addEventListener('visibilitychange', () => { if (document.hidden && db) native.widget(JSON.stringify(widgetData())); }); }
+
+openDb().then(() => { render(); sync(); if (native) { phoneWidget(); ankiSync(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
+if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
+if ('serviceWorker' in navigator && !native) navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});

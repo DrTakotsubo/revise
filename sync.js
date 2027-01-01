@@ -93,7 +93,3 @@ Object.assign(ACTIONS, {
   },
   async syncOff() { if (!confirm('Disconnect this device? Your progress stays here and in the project.')) return; clearTimeout(later); link = null; syncNote = ''; await save('meta', meta, 'sync'); render(); },
 });
-
-openDb().then(() => { render(); sync(); }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
-if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});

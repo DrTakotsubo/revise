@@ -1,5 +1,5 @@
 // Keeps the app's own files for use without internet. Raise VERSION with every change to a file, or phones keep the old one.
-const VERSION = 'revise-17', FILES = ['./', 'style.css', 'srs.js', 'settings.js', 'app.js', 'merge.js', 'more.js', 'sync.js', 'revise-widget.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'revise-18', FILES = ['./', 'style.css', 'srs.js', 'settings.js', 'app.js', 'merge.js', 'more.js', 'sync.js', 'anki.js', 'revise-widget.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('revise-') && x !== VERSION).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

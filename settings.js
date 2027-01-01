@@ -1,4 +1,5 @@
 'use strict';
+const native = window.ReviseApp;       // inside the Android app: what the phone can do for the pages (android/…/Main.java)
 // Every setting once: its panel, kind, default and limits. The panels, the saved values and a loaded backup all use this list.
 const PANELS = {
   look: ['Look', 'Themes, your own pictures for every part, text size, light or dark'], reviews: ['Daily reviews', 'How many cards a day and in which order'],
@@ -56,5 +57,6 @@ function applySettings() {
   const h = document.documentElement; h.style.fontSize = set.size + '%'; h.dataset.mode = isDark() ? 'dark' : 'light'; h.dataset.font = set.font; h.dataset.palette = set.palette;
   for (const k of ['center', 'buddy', 'motion']) h.toggleAttribute('data-' + k, set[k]);
   document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = getComputedStyle(h).getPropertyValue('--bg').trim(); });
+  native?.colors(getComputedStyle(h).getPropertyValue('--bg').trim(), isDark());
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applySettings);

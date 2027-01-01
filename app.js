@@ -71,7 +71,7 @@ async function save(store, map, k, v) {
     await finished(t);
   } catch (e) { alert('This could not be saved on your device. Free some space, then close and open the app again.\n' + e); }
 }
-function setState(g, v) { if (link) { v = { ...v, m: Date.now() }; touched(); } return save('states', states, g, v); }      // with sync, a card without progress keeps the time
+function setState(g, v) { if (link || meta.has('anki')) { v = { ...v, m: Date.now() }; if (link) touched(); } return save('states', states, g, v); }      // with sync, a card without progress keeps the time
 function addCards(p) { Object.entries(p.facts).forEach(([g, c]) => cards.set(g, [...c, p.subject])); [...p.looks, ...allPics(p)].forEach(([g, f, b]) => cards.set(g, [f, b, p.subject])); }
 
 const html = text => esc(text.trim()).replace(/\n/g, '<br>');
@@ -180,6 +180,11 @@ async function load(file) {
 }
 
 async function giveFile(file) {        // the phone's share window, else a download; false if the user closed the window
+  if (native) {
+    if (!native.fileStart(file.name)) throw Error('There is no room for the file.');
+    for (let at = 0; at < file.size; at += 786432) if (!native.filePart(base64(new Uint8Array(await file.slice(at, at + 786432).arrayBuffer())))) throw Error('There is no room for the file.');
+    return native.fileShare();
+  }
   let shared = false;
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
     try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') return false; }
@@ -313,7 +318,7 @@ const title = (h, sub = '') => `<h1>${h}</h1>${sub ? `<p class="soft">${sub}</p>
 const up = (href, text) => `<a class="btn plain" style="margin-left:-.5rem" href="${href}">‹ ${esc(text)}</a>`;
 
 function start() {
-  const phone = /iPhone|iPad/.test(navigator.userAgent), installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const phone = /iPhone|iPad/.test(navigator.userAgent), installed = native || matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `<div class="hi big">${buddy()}</div>` + title('Hi, I’m your revision card') + `<p>Load your card files and we can start. It stays on this device, and after that the app works without internet.</p>
     ${installed || !matchMedia('(pointer: coarse)').matches ? '' : `<p class="note"><b>First add the app to your home screen.</b> ${phone ? 'In Safari, tap Share, then Add to Home Screen. Open the app from there and load your cards in it: an iPhone keeps them apart from Safari.' : 'In Chrome, open the ⋮ menu and tap Add to Home screen.'}</p>`}
     ${loadBtn('Load card files', 'go')}${helpLink('How does it work?')}`;
@@ -352,7 +357,7 @@ function home() {
   const parts = [[q.repeat, 'to repeat'], [q.left, 'new'], [learning, 'being learnt']].filter(x => x[0]).map(x => x.join(' ')).join(', ');
   const hour = new Date().getHours(), did = doneToday(), hello = hour >= 4 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
   const extra = [...packs.values()].flatMap(p => { const k = key(p.subject), i = (p.pics || []).findIndex(c => solved(c.q) < c.q.length); return [i >= 0 && ['Picture quiz', p.subject, `#/p/${k}/${i}`], solved(p.looks) < p.looks.length && ['Lookalikes', p.subject, `#/l/${k}`]].filter(Boolean); });
-  return `<div class="hi"><div><h1>${hello}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a>${syncLine()}</div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
+  return `<div class="hi"><div><h1>${hello}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a>${syncLine()}${ankiLine()}</div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
     <section class="today ${n ? '' : 'none'} ${n && (artKeys('scene').length || art.has(slotKey('today'))) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? 'card' : 'cards'} to review</div><p>${parts}</p><a class="btn" href="#/r">Start reviews <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
     ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${set.newDay} new a day.</p>` : ''}
     <div class="pair"><a class="btn" href="#/custom">Custom study</a><a class="btn" href="#/new">Add a card</a></div>
@@ -465,6 +470,7 @@ function view({ page, s, p, i, g }) {
   if (page === 'help') return help();
   if (page === 'set') return settingsPage(s);
   if (page === 'sync') return syncPage();
+  if (page === 'anki') return ankiPage();
   if (page === 'widget') return widgetPage();
   if (page === 'del') return partsPage(p);
   if (page === 'pics') return picturesPage();
@@ -489,7 +495,7 @@ function render() {
   const page = view(r);
   $app.innerHTML = page; $app.className = page.includes('class="two"') ? '' : 'solo';
   document.body.className = study ? 'study' : packs.size ? '' : 'empty';
-  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', widget: 'set', sync: 'set' }[r.page] ?? r.page) : '';
+  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', widget: 'set', sync: 'set', anki: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
   showPictures(); heatToday(); studyExtras(study); showWall(study);
