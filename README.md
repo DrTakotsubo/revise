@@ -41,6 +41,7 @@ The same guide is in the app under **How it works**.
 - **Custom study** (on Today): more new cards, review ahead, repeat what you forgot, flagged cards, one subject.
 - **Your own cards:** Today > Add a card.
 - **Search** can filter: due, new, flagged, suspended, difficult, your own.
+- **Delete cards:** ⋯ on a card, **Select several** in Search, or whole chapters under Settings > Cards and backup. Deleted cards can be restored.
 - **Statistics:** under Progress.
 
 Not included: syncing between devices and opening Anki's own `.apkg` files. Use a backup to move to another device.

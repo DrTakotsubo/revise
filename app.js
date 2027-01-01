@@ -30,6 +30,7 @@ function showWall(study) {
 }
 const $app = document.getElementById('app'), $file = document.getElementById('file');
 const packs = new Map(), states = new Map(), cards = new Map(), meta = new Map(), mine = new Map();   // mine: cards the user wrote or changed {f, b, s} as plain text
+const whole = new Map(), gone = new Set();      // subjects as they were loaded, and the ids of cards the user deleted: `packs` is whole without gone
 let log = [];        // every answer in the reviews: [time, guid, button, kind (0 learning, 1 repeat), milliseconds, wait before it in days]
 // subject: pack, guid: state, guid: [front, back, subject]
 useTheme(theme);
@@ -48,7 +49,7 @@ async function openDb() {
   r.onupgradeneeded = () => ['packs', 'states', 'meta', 'media', 'mine', 'log'].forEach(n => r.result.objectStoreNames.contains(n) || r.result.createObjectStore(n));     // 2: pictures, 3: own cards and answers
   r.onblocked = () => { $app.textContent = 'Revise is open in another tab. Close that tab to go on.'; };
   db = await req(r); db.onversionchange = () => db.close();
-  for (const [name, map] of [['packs', packs], ['states', states], ['meta', meta], ['mine', mine]]) {
+  for (const [name, map] of [['packs', whole], ['states', states], ['meta', meta], ['mine', mine]]) {
     const s = db.transaction(name).objectStore(name), [k, v] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
     k.forEach((x, i) => map.set(x, v[i]));
   }
@@ -68,9 +69,15 @@ const setState = (g, v) => save('states', states, g, v);
 function addCards(p) { Object.entries(p.facts).forEach(([g, c]) => cards.set(g, [...c, p.subject])); [...p.looks, ...allPics(p)].forEach(([g, f, b]) => cards.set(g, [f, b, p.subject])); }
 
 const html = text => esc(text.trim()).replace(/\n/g, '<br>');
+function withoutGone(p) {
+  const left = list => list.filter(q => !gone.has(q[0])), facts = Object.fromEntries(Object.entries(p.facts).filter(([g]) => !gone.has(g)));
+  return { ...p, chapters: p.chapters.map(c => ({ ...c, q: left(c.q) })).filter(c => c.q.length), facts, looks: left(p.looks), pics: (p.pics || []).map(c => ({ ...c, q: left(c.q) })).filter(c => c.q.length) };
+}
+const ids = p => [...p.chapters.flatMap(c => c.q.map(q => q[0])), ...Object.keys(p.facts), ...p.looks.map(q => q[0]), ...allPics(p).map(q => q[0])];
 function allCards() {
+  gone.clear(); (meta.get('gone') || []).forEach(g => gone.add(g)); packs.clear(); whole.forEach((p, s) => packs.set(s, gone.size && ids(p).some(g => gone.has(g)) ? withoutGone(p) : p));
   cards.clear(); index = null; packs.forEach(addCards);
-  mine.forEach((m, g) => { const old = cards.get(g), at = old ? old[1].lastIndexOf('<br><small>') : -1; cards.set(g, [html(m.f), html(m.b) + (at < 0 ? '' : old[1].slice(at)), m.s]); });
+  mine.forEach((m, g) => { if (gone.has(g)) return; const old = cards.get(g), at = old ? old[1].lastIndexOf('<br><small>') : -1; cards.set(g, [html(m.f), html(m.b) + (at < 0 ? '' : old[1].slice(at)), m.s]); });
 }
 
 // ---------- loading files ----------
@@ -84,13 +91,13 @@ function isPack(p) {
 const IMAGES = { UklGR: 'image/webp', '/9j/': 'image/jpeg', iVBOR: 'image/png' }, imageType = b64 => isText(b64) && IMAGES[Object.keys(IMAGES).find(k => b64.startsWith(k))];
 const hasPics = p => (p.pics === undefined || Array.isArray(p.pics) && p.pics.every(c => isObject(c) && isText(c.name) && Array.isArray(c.q) && c.q.every(isCard))) && (p.media === undefined || isObject(p.media) && Object.entries(p.media).every(([n, b]) => n.startsWith(p.subject + '/') && imageType(b)));
 const isBackup = p => p.v === 1 && Number.isFinite(p.at) && isObject(p.states) && Object.entries(p.states).every(([g, s]) => isId(g) && isObject(s) && Object.values(s).every(Number.isFinite))
-  && (p.mine === undefined || isMine(p.mine))
+  && (p.mine === undefined || isMine(p.mine)) && (p.gone === undefined || Array.isArray(p.gone) && p.gone.every(isId))
   && (p.log === undefined || Array.isArray(p.log) && p.log.every(x => Array.isArray(x) && x.length === 6 && isId(x[1]) && x.every((v, i) => i === 1 || Number.isFinite(v))));
 
 async function storePack(pack, files) {       // cards and pictures of one subject, all or nothing
   const t = db.transaction(['packs', 'media'], 'readwrite'), m = t.objectStore('media'), done = finished(t);
   t.objectStore('packs').put(pack, pack.subject); m.delete(IDBKeyRange.bound(pack.subject + '/', pack.subject + '/\uffff')); files.forEach(([n, b]) => m.put(b, n)); await done;
-  packs.set(pack.subject, pack);
+  whole.set(pack.subject, pack);
 }
 // One file with many subjects: "REVISE1 <bytes of the index>\n", the index, then each subject's cards and pictures. It is read piece by piece, so a phone never holds all of it.
 const MAGIC = 'REVISE1 ', PICTURE = [['image/webp', 'RIFF'], ['image/jpeg', '\xff\xd8\xff'], ['image/png', '\x89PNG']];
@@ -126,7 +133,7 @@ async function load(file) {
     for (const [name, map, from] of [['states', states, p.states], ['mine', mine, p.mine || {}]]) { const s = t.objectStore(name); s.clear(); map.clear(); Object.entries(from).forEach(([g, v]) => { s.put(v, g); map.set(g, v); }); }
     const l = t.objectStore('log'); l.clear(); log2.forEach(x => l.put(x, x[0])); await done; log = log2;
     if (p.settings) { set = cleanSettings(p.settings); applySettings(); }
-    allCards(); past.length = 0; cur = null; go('#/');
+    await save('meta', meta, 'gone', p.gone || []); allCards(); past.length = 0; cur = null; go('#/');
   } else alert(`${file.name || 'This'} is not a card file or a backup from this app. It was skipped.`);
 }
 
@@ -140,7 +147,7 @@ async function giveFile(file) {        // the phone's share window, else a downl
 }
 async function backup() {
   const now = Date.now(), d = new Date(now), name = `revise-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
-  const file = new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states), mine: Object.fromEntries(mine), log, settings: set })], name, { type: 'text/plain' });   // .txt: Android does not share .json
+  const file = new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states), mine: Object.fromEntries(mine), log, settings: set, gone: [...gone] })], name, { type: 'text/plain' });   // .txt: Android does not share .json
   if (!await giveFile(file)) return;
   await save('meta', meta, 'backup', now); render();
 }
@@ -258,7 +265,7 @@ function topic(q) {
   return topics.get(q[0]);
 }
 const byTopic = c => { const m = new Map(); c.q.forEach(q => m.set(topic(q), [...(m.get(topic(q)) || []), q])); return m; };
-const missedIn = list => new Set(list.flatMap(q => q[3]).filter(g => inReviews(states.get(g)))).size;
+const missedIn = list => new Set(list.flatMap(q => q[3]).filter(g => cards.has(g) && inReviews(states.get(g)))).size;
 const missedTag = n => n ? `<span class="mark num">${n} missed</span>` : '';
 const title = (h, sub = '') => `<h1>${h}</h1>${sub ? `<p class="soft">${sub}</p>` : ''}`;
 const up = (href, text) => `<a class="btn plain" style="margin-left:-.5rem" href="${href}">‹ ${esc(text)}</a>`;
@@ -329,7 +336,7 @@ function subject(p) {
 function chapter(p, i) {
   const c = p.chapters[i], k = key(p.subject), done = solved(c.q);
   return up('#/s/' + k, p.subject) + title(esc(c.name), `${done} of ${c.q.length} questions solved`) +
-    (done < c.q.length ? `<a class="btn go wide" href="#/q/${k}/${i}">${done ? 'Continue' : 'Start solving'}</a>` : '<button class="wide" data-do="again">Solve this chapter again</button>') +
+    (done < c.q.length ? `<a class="btn go wide" href="#/q/${k}/${i}">${done ? 'Continue' : 'Start solving'}</a>` : '<button class="wide" data-do="again">Solve this chapter again</button>') + `<a class="btn wide" href="#/del/${k}">Delete cards</a>` +
     [...byTopic(c)].map(([t, qs]) => `<h2>${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<a class="row q" href="#/q/${k}/${i}/${q[0]}"><span class="tick ${on ? 'on' : ''}" role="img" aria-label="${on ? 'solved' : 'not solved'}">${on ? '✓' : ''}</span><span>${q[1]}</span></a>`; }).join('')}</div>`).join('');
 }
 
@@ -347,18 +354,18 @@ function buildIndex() {
     Object.keys(p.facts).forEach(g => { const [f, b] = cards.get(g); add('fact', g, f, body(b)); });
     p.chapters.forEach((c, i) => c.q.forEach(q => add('question', q[0], q[1], body(q[2]), `#/q/${k}/${i}/${q[0]}`)));
   });
-  mine.forEach((m, g) => { if (g.startsWith('own')) { const [f, b] = cards.get(g); add('fact', g, f, b); } });
+  mine.forEach((m, g) => { if (g.startsWith('own') && cards.has(g)) { const [f, b] = cards.get(g); add('fact', g, f, b); } });
   return out;
 }
 const find = () => title('Search') + `<input type="search" id="find" placeholder="Try misoprostol, or HELLP" aria-label="Search all questions and facts" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(sessionStorage.find || '')}">${filterBar()}<div id="found" aria-live="polite"></div>`;
 function found(text) {
   const words = plainText(text).split(/\s+/).filter(Boolean), box = document.getElementById('found'); sessionStorage.find = text;
-  if (filter !== 'all') { box.innerHTML = filtered(words); return; }
+  if (filter !== 'all') { const list = filtered(words); box.innerHTML = selectBar() + list; return; }
   if (text.trim().length < 2) { box.innerHTML = '<p class="soft">Searches every question and fact. Tap a fact to add it to your daily reviews.</p>'; return; }
   index ||= buildIndex();
-  const hit = index.filter(x => words.every(w => x.text.includes(w))), facts = hit.filter(x => x.kind === 'fact'), qs = hit.filter(x => x.kind === 'question'), head = (n, w, of) => `<h2>${plural(n, w)}${n > of ? `, first ${of} shown` : ''}</h2>`;
-  box.innerHTML = !hit.length ? `<p>Nothing found for “${esc(text)}”. Try fewer words, or the short form used in the notes, such as MgSO4.</p>` :
-    (qs.length ? head(qs.length, 'question', 15) + `<div class="list">${qs.slice(0, 15).map(x => `<a class="row" href="${x.href}"><span>${x.f}</span></a>`).join('')}</div>` : '') + (facts.length ? head(facts.length, 'fact', 40) + facts.slice(0, 40).map(x => withMenu(x.g, factRow(x.g))).join('') : '');
+  const hit = index.filter(x => words.every(w => x.text.includes(w))), facts = hit.filter(x => x.kind === 'fact'), qs = hit.filter(x => x.kind === 'question'), head = (n, w, of) => `<h2>${plural(n, w)}${n > of ? `, first ${of} shown` : ''}</h2>`; shown = hit.map(x => x.g);
+  box.innerHTML = selectBar() + (!hit.length ? `<p>Nothing found for “${esc(text)}”. Try fewer words, or the short form used in the notes, such as MgSO4.</p>` :
+    (qs.length ? head(qs.length, 'question', 15) + `<div class="list">${qs.slice(0, 15).map(x => selecting ? tickRow(x.g, x.f) : `<a class="row" href="${x.href}"><span>${x.f}</span></a>`).join('')}</div>` : '') + (facts.length ? head(facts.length, 'fact', 40) + facts.slice(0, 40).map(x => selecting ? tickRow(x.g, x.f) : withMenu(x.g, factRow(x.g))).join('') : ''));
 }
 
 // ---------- progress ----------
@@ -415,6 +422,7 @@ const STUDY = ['q', 'l', 'p', 'r', 'x'];
 function view({ page, s, p, i, g }) {
   if (page === 'help') return help();
   if (page === 'set') return settingsPage(s);
+  if (page === 'del') return partsPage(p);
   if (page === 'pics') return picturesPage();
   if (page === 'pic') return picturePage(s);
   if (!packs.size) return start();
@@ -437,7 +445,7 @@ function render() {
   const page = view(r);
   $app.innerHTML = page; $app.className = page.includes('class="two"') ? '' : 'solo';
   document.body.className = study ? 'study' : packs.size ? '' : 'empty';
-  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set' }[r.page] ?? r.page) : '';
+  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
   showPictures(); studyExtras(study); showWall(study);

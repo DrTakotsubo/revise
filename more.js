@@ -34,11 +34,12 @@ function cardMenu(g) {
   const s = states.get(g), on = inReviews(s), fact = cards.has(g), b = (m, t, n = 0) => `<button class="wide" data-m="${m}" data-g="${g}" data-n="${n}">${t}</button>`;
   sheet(`<p class="soft">${stateText(s)}</p><div class="flags" role="group" aria-label="Flag">${[0, 1, 2, 3, 4].map(n => `<button data-m="flag" data-g="${g}" data-n="${n}" aria-pressed="${(s?.flag || 0) === n}" aria-label="${n ? FLAGS[n] + ' flag' : 'No flag'}"><span class="flag f${n}"></span></button>`).join('')}</div>
     ${on ? b('bury', s.bury === today_() ? 'Show again today' : 'Hide until tomorrow') + b('susp', s.susp ? 'Put back into the reviews' : 'Suspend: stop showing it') + b('plan', 'Choose when it comes back') + b('forget', 'Start over as a new card') : ''}
-    ${fact && !on ? b('add', 'Add to my daily reviews') : ''}${fact ? b('edit', 'Edit this card') : ''}${on ? b('drop', 'Take out of my reviews') : ''}${b('info', 'Card info')}`, 'Card options');
+    ${fact && !on ? b('add', 'Add to my daily reviews') : ''}${fact ? b('edit', 'Edit this card') : ''}${on ? b('drop', 'Take out of my reviews') : ''}${b('info', 'Card info')}${b('delete', 'Delete this card')}`, 'Card options');
 }
 async function cardAction(what, g, n) {
   const s = states.get(g), today = today_(), on = inReviews(s); let v;
   if (what === 'info') return cardInfo(g);
+  if (what === 'delete') return remove([g]);
   if (what === 'edit') return cards.has(g) ? go('#/edit/' + g) : toast('Section questions cannot be edited. Edit the single facts under them.');
   if (!on && ['bury', 'susp', 'plan', 'forget', 'drop'].includes(what)) return toast('This card is not in your daily reviews.');
   if (what === 'flag') { v = { ...s, flag: n }; if (!n) delete v.flag; if (!Object.keys(v).length) v = undefined; }
@@ -68,14 +69,46 @@ function cardInfo(g) {
 }
 
 // ---------- browse: filters on the search page ----------
-const FILTERS = { all: ['Everything'], on: ['In my reviews', s => inReviews(s)], due: ['Due today', s => inReviews(s) && !resting(s, today_()) && s.first !== undefined && (s.step >= 0 || s.due <= today_())], fresh: ['New', s => inReviews(s) && s.first === undefined && !s.susp], flag: ['Flagged', s => s.flag], susp: ['Suspended', s => s.susp], hard: ['Difficult', s => s.lapses >= (set.leech || 8)], mine: ['My own cards'] };
+const FILTERS = { all: ['Everything'], on: ['In my reviews', s => inReviews(s)], due: ['Due today', s => inReviews(s) && !resting(s, today_()) && s.first !== undefined && (s.step >= 0 || s.due <= today_())], fresh: ['New', s => inReviews(s) && s.first === undefined && !s.susp], flag: ['Flagged', s => s.flag], susp: ['Suspended', s => s.susp], hard: ['Difficult', s => s.lapses >= (set.leech || 8)], mine: ['My own cards'], gone: ['Deleted'] };
 const filterBar = () => `<div class="chips" role="group" aria-label="Show">${Object.entries(FILTERS).map(([k, [n]]) => `<button data-do="filter" data-k="${k}" aria-pressed="${k === filter}">${n}</button>`).join('')}</div>`;
+// selecting several cards on the search page
+let selecting = false, shown = []; const chosen = new Set();
+const tickRow = (g, f) => `<label class="pick-card"><input type="checkbox" data-pickcard="${g}" ${chosen.has(g) ? 'checked' : ''}><span>${f.replace(/<img[^>]*>(<br>)?/g, '')}</span></label>`;
+function selectBar() {
+  if (!shown.length && !selecting) return '';
+  if (!selecting) return '<button class="plain sel" data-do="select">Select several</button>';
+  const n = chosen.size, off = n ? '' : 'disabled'; return `<div class="selbar"><b class="num">${n} selected</b><button data-do="selectAll">${n === shown.length ? 'Select none' : `Select all ${shown.length}`}</button>${filter === 'gone' ? `<button data-do="bulk" data-k="restore" ${off}>Restore</button>` : `<button data-do="bulk" data-k="susp" ${off}>Suspend</button><button data-do="bulk" data-k="delete" ${off}>Delete</button>`}<button class="plain" data-do="select">Done</button></div>`;
+}
+const refind = () => { const y = scrollY; found(document.getElementById('find').value); scrollTo(0, y); };
+
+// ---------- deleting: the cards stay in the loaded subject, so they can be restored ----------
+async function setGone(list) { await save('meta', meta, 'gone', list); allCards(); topics.clear(); past.length = 0; if (session) session.list = session.list.filter(g => cards.has(g)); }
+async function remove(list, ask = true) {
+  const own = list.filter(g => g.startsWith('own'));
+  if (ask && !confirm(`Delete ${plural(list.length, 'card')}? You can restore them under Search > Deleted.`)) return false;
+  await setGone([...new Set([...gone, ...list])]); cur = null; open = false; chosen.clear(); const y = scrollY;
+  if (STUDY.includes(route().page) && route().g) location.replace(`#/c/${location.hash.split('/')[2]}/${route().i}`); else render(); scrollTo(0, y); toast(`${plural(list.length, 'card')} deleted`); return true;
+}
+async function restore(list) { const back = new Set(list); await setGone([...gone].filter(g => !back.has(g))); chosen.clear(); render(); toast(`${plural(back.size, 'card')} restored`); }
+function partsOf(p) {       // [name, ids]: a chapter takes its questions and the facts that no other chapter uses
+  const uses = new Map(); p.chapters.forEach((c, i) => c.q.forEach(x => x[3].forEach(g => uses.set(g, uses.has(g) && uses.get(g) !== i ? -1 : i))));
+  return { Chapters: p.chapters.map((c, i) => [c.name, [...c.q.map(x => x[0]), ...[...uses].filter(x => x[1] === i && p.facts[x[0]]).map(x => x[0])]]), 'Picture quiz': (p.pics || []).map(c => [c.name, c.q.map(x => x[0])]), Lookalikes: p.looks.length ? [['All lookalikes', p.looks.map(x => x[0])]] : [] };
+}
+function partsPage(p) {
+  if (!p) return settingsPage('data'); const lost = ids(whole.get(p.subject)).filter(g => gone.has(g)).length;
+  return up('#/set/data', 'Cards and backup') + title(`Delete cards: ${esc(p.subject)}`, 'Tick what you do not want. A chapter includes its questions and their facts. You can restore everything later.') +
+    Object.entries(partsOf(p)).map(([h, list]) => list.length ? `<h2>${h}</h2><div class="list">${list.map(([n, x], i) => `<label class="pick-card"><input type="checkbox" data-part="${h}:${i}"><span>${esc(n)}<small>${plural(x.length, 'card')}</small></span></label>`).join('')}</div>` : '').join('') +
+    `<button class="wide go" data-do="dropParts">Delete the ticked cards</button>${lost ? `<button class="wide" data-do="restoreSubject" data-s="${esc(p.subject)}">Restore ${plural(lost, 'deleted card')} of this subject</button>` : ''}<h2>Only some cards?</h2><p class="soft">Open <b>Search</b>, find them and press <b>Select several</b>. Or press <b>⋯</b> on one card.</p>`;
+}
 const withMenu = (g, inner) => `<div class="with">${inner}<button class="plain dots" data-do="menu" data-g="${g}" aria-label="Card options">⋯</button></div>`;
 function filtered(words) {
-  const questions = new Map(); if (filter === 'flag') packs.forEach(p => p.chapters.forEach((c, i) => c.q.forEach(q => questions.set(q[0], [q[1], q[2], p.subject, `#/q/${key(p.subject)}/${i}/${q[0]}`]))));
-  const list = filter === 'mine' ? [...mine.keys()] : [...states].filter(([, s]) => FILTERS[filter][1](s)).map(x => x[0]);
-  const hit = list.map(g => [g, cards.get(g) || questions.get(g)]).filter(([, c]) => c && words.every(w => plainText(strip(c[0] + ' ' + c[1])).includes(w)));
-  return `<h2>${plural(hit.length, 'card')}${hit.length > 60 ? ', first 60 shown' : ''}</h2>` + (hit.length ? hit.slice(0, 60).map(([g, c]) => withMenu(g, `<div class="fact"><span class="f">${c[3] ? `<a href="${c[3]}">${c[0]}</a>` : c[0].replace(/<img[^>]*>(<br>)?/g, '')}${states.get(g)?.flag ? `<span class="flag f${states.get(g).flag}"></span>` : ''}</span>${c[3] ? '' : `<span>${c[1].split('<br><small>')[0].replace(/<img[^>]*>/g, '')}</span>`}<small>${esc(c[2])} · ${stateText(states.get(g))}</small></div>`)).join('') : '<p class="soft">No cards here.</p>');
+  const questions = new Map(); if (filter === 'gone') whole.forEach(p => { [...allQuestions(p), ...p.looks, ...allPics(p)].forEach(x => questions.set(x[0], [x[1], x[2], p.subject])); Object.entries(p.facts).forEach(([g, c]) => questions.set(g, [...c, p.subject])); }); if (filter === 'gone') mine.forEach((m, g) => { if (gone.has(g) && g.startsWith('own')) questions.set(g, [html(m.f), html(m.b), m.s]); });
+  if (filter === 'flag') packs.forEach(p => p.chapters.forEach((c, i) => c.q.forEach(q => questions.set(q[0], [q[1], q[2], p.subject, `#/q/${key(p.subject)}/${i}/${q[0]}`]))));
+  const list = filter === 'gone' ? [...gone] : filter === 'mine' ? [...mine.keys()] : [...states].filter(([, s]) => FILTERS[filter][1](s)).map(x => x[0]);
+  const hit = list.map(g => [g, cards.get(g) || questions.get(g)]).filter(([, c]) => c && words.every(w => plainText(strip(c[0] + ' ' + c[1])).includes(w))); shown = hit.map(x => x[0]);
+  if (selecting) return `<h2>${plural(hit.length, 'card')}${hit.length > 200 ? ', first 200 shown' : ''}</h2><div class="list">${hit.slice(0, 200).map(([g, c]) => tickRow(g, c[0])).join('')}</div>`;
+  const line = (g, inner) => filter === 'gone' ? `<div class="with back-row">${inner}<button data-do="restoreOne" data-g="${g}">Restore</button></div>` : withMenu(g, inner);
+  return `<h2>${plural(hit.length, 'card')}${hit.length > 60 ? ', first 60 shown' : ''}</h2>` + (hit.length ? hit.slice(0, 60).map(([g, c]) => line(g, `<div class="fact"><span class="f">${c[3] ? `<a href="${c[3]}">${c[0]}</a>` : c[0].replace(/<img[^>]*>(<br>)?/g, '')}${states.get(g)?.flag ? `<span class="flag f${states.get(g).flag}"></span>` : ''}</span>${c[3] || filter === 'gone' ? '' : `<span>${c[1].split('<br><small>')[0].replace(/<img[^>]*>/g, '')}</span>`}<small>${esc(c[2])} · ${stateText(states.get(g))}</small></div>`)).join('') : '<p class="soft">No cards here.</p>');
 }
 
 // ---------- own cards, and changing a card ----------
@@ -146,7 +179,7 @@ function settingsPage(panel) {
   const at = meta.get('backup'), items = Object.keys(SETTINGS).filter(k => SETTINGS[k].p === panel).map(setting).join('');
   return up('#/set', 'Settings') + title(PANELS[panel][0]) + (panel === 'look' ? '<h2>Theme</h2>' + looks() + '<h2>Display</h2>' : '') +
     (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>${packs.size ? `<h2>All cards in one file</h2><p class="soft">All ${plural(packs.size, 'subject')} with pictures and your own cards, without your progress. Load it on another device with the button above.</p><button class="wide" data-do="exportAll">Export all cards</button>` : ''}` : '') + `<div class="list sets">${items}</div>` +
-    (panel === 'data' ? `<h2>Subjects on this device</h2>${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<div class="set"><span>${esc(s)}</span><button data-do="dropSubject" data-s="${esc(s)}" aria-label="Delete ${esc(s)}">Delete</button></div>`).join('')}</div><p class="soft">Deleting a subject frees space. Your progress in it stays and returns when you load its file again.</p>` : '<p class="soft">None yet.</p>'}<h2>Start from zero</h2><button class="wide" data-do="resetProgress">Delete all my progress</button>` : '');
+    (panel === 'data' ? `<h2>Delete cards</h2>${gone.size ? `<p class="soft">${plural(gone.size, 'card')} deleted. <button class="plain" data-do="restoreAll">Restore them all</button></p>` : ''}${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<div class="set"><span>${esc(s)}</span><span class="two-btn"><a class="btn" href="#/del/${key(s)}" aria-label="Delete parts of ${esc(s)}">Parts</a><button data-do="dropSubject" data-s="${esc(s)}" aria-label="Delete all of ${esc(s)}">All</button></span></div>`).join('')}</div><p class="soft"><b>Parts</b> deletes chapters, pictures or lookalikes, and you can restore them. <b>All</b> removes the whole subject and frees its space. Your progress in it returns when you load its file again.</p>` : '<p class="soft">None yet.</p>'}<h2>Start from zero</h2><button class="wide" data-do="resetProgress">Delete all my progress</button>` : '');
 }
 
 // ---------- a picture for every part of a theme ----------
@@ -203,7 +236,16 @@ Object.assign(ACTIONS, {
   async noArt(b) { const k = b.dataset.k; if (!confirm('Remove this picture from the theme?')) return; showArt(k); const done = [save('meta', meta, k), save('meta', meta, 'set:' + k)]; applyArt(); const y = scrollY; render(); scrollTo(0, y); await Promise.all(done); },
   async noArts() { if (!confirm(`Remove all your pictures from ${THEMES[theme][0]}?`)) return; const done = artKeys('').flatMap(k => { showArt(k); return [save('meta', meta, k), save('meta', meta, 'set:' + k)]; }); applyArt(); render(); await Promise.all(done); },
   menu: b => cardMenu(b.dataset.g),
-  filter(b) { filter = b.dataset.k; render(); },
+  filter(b) { filter = b.dataset.k; chosen.clear(); render(); },
+  select() { selecting = !selecting; chosen.clear(); refind(); },
+  selectAll() { const all = chosen.size === shown.length; chosen.clear(); if (!all) shown.forEach(g => chosen.add(g)); refind(); },
+  async bulk(b) {
+    const list = [...chosen], k = b.dataset.k; if (k === 'restore') return restore(list); if (k === 'delete') return remove(list);
+    const on = list.filter(g => inReviews(states.get(g))); if (!on.length) return toast('None of these cards are in your daily reviews.');
+    await Promise.all(on.map(g => setState(g, { ...states.get(g), susp: 1 }))); chosen.clear(); refind(); toast(`${plural(on.length, 'card')} suspended`);
+  },
+  restoreOne: b => restore([b.dataset.g]), restoreAll: () => confirm(`Restore all ${plural(gone.size, 'deleted card')}?`) && restore([...gone]), restoreSubject: b => restore(ids(whole.get(b.dataset.s))),
+  async dropParts() { const p = route().p, parts = partsOf(p), list = [...$app.querySelectorAll('[data-part]:checked')].flatMap(x => { const i = x.dataset.part.lastIndexOf(':'); return parts[x.dataset.part.slice(0, i)][+x.dataset.part.slice(i + 1)][1]; }); if (!list.length) return toast('Tick something first.'); await remove(list); },
   async saveCard(b) {
     const v = id => document.getElementById(id)?.value.trim() ?? '', f = v('e-f'), a = v('e-b'); let g = b.dataset.g; if (!f || !a) return toast('Please fill in the question and the answer.');
     const isNew = !g, s = isNew || g.startsWith('own') ? v('e-s') || 'My cards' : subjectOf(g); if (isNew) g = 'own' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -235,10 +277,11 @@ Object.assign(ACTIONS, {
   },
   async dropSubject(b) {
     const s = b.dataset.s; if (!confirm(`Delete the cards of ${s} from this device?`)) return;
-    const t = db.transaction(['packs', 'media'], 'readwrite'), done = finished(t); t.objectStore('packs').delete(s); t.objectStore('media').delete(IDBKeyRange.bound(s + '/', s + '/\uffff')); await done; packs.delete(s); topics.clear(); past.length = 0; allCards(); render();
+    const t = db.transaction(['packs', 'media'], 'readwrite'), done = finished(t); t.objectStore('packs').delete(s); t.objectStore('media').delete(IDBKeyRange.bound(s + '/', s + '/\uffff')); await done; whole.delete(s); topics.clear(); past.length = 0; allCards(); render();
   },
 });
 $app.addEventListener('input', e => { const k = e.target.dataset?.set; if (k && SETTINGS[k].t === 'slide') e.target.previousElementSibling.textContent = e.target.value + SETTINGS[k].u; });
+$app.addEventListener('change', e => { const g = e.target.dataset?.pickcard; if (!g) return; e.target.checked ? chosen.add(g) : chosen.delete(g); $app.querySelector('.selbar').outerHTML = selectBar(); });
 $app.addEventListener('change', e => {
   const k = e.target.dataset?.set; if (!k) return;
   const s = SETTINGS[k], x = e.target, v = goodSetting(k, s.t === 'on' ? x.checked : s.t === 'num' || s.t === 'slide' ? (x.value.trim() === '' ? NaN : +x.value) : x.value.trim());
