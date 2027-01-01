@@ -35,7 +35,7 @@ function cardMenu(g) {
   const s = states.get(g), on = inReviews(s), fact = cards.has(g), b = (m, t, n = 0) => `<button class="wide" data-m="${m}" data-g="${g}" data-n="${n}">${t}</button>`;
   sheet(`<p class="soft">${stateText(s)}</p><div class="flags" role="group" aria-label="Flag">${[0, 1, 2, 3, 4].map(n => `<button data-m="flag" data-g="${g}" data-n="${n}" aria-pressed="${(s?.flag || 0) === n}" aria-label="${n ? FLAGS[n] + ' flag' : 'No flag'}"><span class="flag f${n}"></span></button>`).join('')}</div>
     ${on ? b('bury', s.bury === today_() ? 'Show again today' : 'Hide until tomorrow') + b('susp', s.susp ? 'Put back into the reviews' : 'Suspend: stop showing it') + b('plan', 'Choose when it comes back') + b('forget', 'Start over as a new card') : ''}
-    ${fact && !on ? b('add', 'Add to my daily reviews') : ''}${b('edit', 'Edit this card')}${on ? b('drop', 'Take out of my reviews') : ''}${b('info', 'Card info')}${b('delete', 'Delete this card')}`, 'Card options');
+    ${s?.done && !on ? b('unsolve', 'Mark as not solved') : ''}${fact && !on ? b('add', 'Add to my daily reviews') : ''}${b('edit', 'Edit this card')}${on ? b('drop', 'Take out of my reviews') : ''}${b('info', 'Card info')}${b('delete', 'Delete this card')}`, 'Card options');
 }
 async function cardAction(what, g, n) {
   const s = states.get(g), today = today_(), on = inReviews(s); let v;
@@ -48,6 +48,7 @@ async function cardAction(what, g, n) {
   if (what === 'susp') { v = { ...s, susp: 1 }; if (s.susp) delete v.susp; }
   if (what === 'add') v = { ...flagOnly(s), on: Date.now() };
   if (what === 'drop') v = flagOnly(s);
+  if (what === 'unsolve') { if (!s?.done || on) return; v = flagOnly(s); }
   if (what === 'forget') v = { ...flagOnly(s), on: Date.now() };
   if (what === 'plan') {
     const days = prompt('In how many days should this card come back? (0 = today)', '7'); if (days === null) return;
@@ -70,7 +71,7 @@ function cardInfo(g) {
 }
 
 // ---------- browse: filters on the search page ----------
-const FILTERS = { all: ['Everything'], on: ['In my reviews', s => inReviews(s)], due: ['Due today', s => inReviews(s) && !resting(s, today_()) && s.first !== undefined && (s.step >= 0 || s.due <= today_())], fresh: ['New', s => inReviews(s) && s.first === undefined && !s.susp], flag: ['Flagged', s => s.flag], susp: ['Suspended', s => s.susp], hard: ['Difficult', s => s.lapses >= (set.leech || 8)], mcq: ['My wrong MCQs'], mine: ['Mine and edited'], gone: ['Deleted'] };
+const FILTERS = { all: ['Everything'], done: ['Solved lately'], on: ['In my reviews', s => inReviews(s)], due: ['Due today', s => inReviews(s) && !resting(s, today_()) && s.first !== undefined && (s.step >= 0 || s.due <= today_())], fresh: ['New', s => inReviews(s) && s.first === undefined && !s.susp], flag: ['Flagged', s => s.flag], susp: ['Suspended', s => s.susp], hard: ['Difficult', s => s.lapses >= (set.leech || 8)], mcq: ['My wrong MCQs'], mine: ['Mine and edited'], gone: ['Deleted'] };
 const filterBar = () => `<div class="chips" role="group" aria-label="Show">${Object.entries(FILTERS).map(([k, [n]]) => `<button data-do="filter" data-k="${k}" aria-pressed="${k === filter}">${n}</button>`).join('')}</div>`;
 // selecting several cards on the search page
 let selecting = false, shown = []; const chosen = new Set();
@@ -109,8 +110,8 @@ function partsPage(p) {
 const withMenu = (g, inner) => `<div class="with">${inner}<button class="plain dots" data-do="menu" data-g="${g}" aria-label="Card options">⋯</button></div>`;
 function filtered(words) {
   const questions = new Map(); if (filter === 'gone') whole.forEach(p => { [...allQuestions(p), ...p.looks, ...allPics(p)].forEach(x => questions.set(x[0], [x[1], x[2], p.subject])); Object.entries(p.facts).forEach(([g, c]) => questions.set(g, [...c, p.subject])); }); if (filter === 'gone') mine.forEach((m, g) => { if (gone.has(g) && g.startsWith('own')) questions.set(g, [sideOf(m, 'f'), sideOf(m, 'b'), m.s]); });
-  if (filter === 'flag' || filter === 'mine') packs.forEach(p => p.chapters.forEach((c, i) => c.q.forEach(q => questions.set(q[0], [q[1], q[2], p.subject, `#/q/${key(p.subject)}/${i}/${q[0]}`]))));
-  const list = filter === 'gone' ? [...gone] : filter === 'mine' ? [...mine.keys()] : filter === 'mcq' ? mistakes() : [...states].filter(([, s]) => FILTERS[filter][1](s)).map(x => x[0]);
+  if (filter === 'flag' || filter === 'mine' || filter === 'done') packs.forEach(p => p.chapters.forEach((c, i) => c.q.forEach(q => questions.set(q[0], [q[1], q[2], p.subject, `#/q/${key(p.subject)}/${i}/${q[0]}`]))));
+  const list = filter === 'gone' ? [...gone] : filter === 'mine' ? [...mine.keys()] : filter === 'mcq' ? mistakes() : filter === 'done' ? [...states].filter(([, s]) => s.done && !inReviews(s)).sort((x, y) => y[1].done - x[1].done).map(x => x[0]) : [...states].filter(([, s]) => FILTERS[filter][1](s)).map(x => x[0]);
   const hit = list.map(g => [g, cards.get(g) || questions.get(g)]).filter(([, c]) => c && words.every(w => plainText(strip(c[0] + ' ' + c[1])).includes(w))); shown = hit.map(x => x[0]);
   if (selecting) return `<h2>${plural(hit.length, 'card')}${hit.length > 200 ? ', first 200 shown' : ''}</h2><div class="list">${hit.slice(0, 200).map(([g, c]) => tickRow(g, c[0])).join('')}</div>`;
   const line = (g, inner) => filter === 'gone' ? `<div class="with back-row">${inner}<button data-do="restoreOne" data-g="${g}">Restore</button></div>` : withMenu(g, inner);
@@ -205,7 +206,7 @@ function cram() {
 function cramAnswer(n) {
   const g = cur; past.push({ g, before: states.get(g), hash: location.hash, list: [...session.list] }); session.list = session.list.filter(x => x !== g);
   if (n === 1) session.list.splice(Math.min(4, session.list.length), 0, g);
-  leaving ||= n === 1 ? 'left' : 'right'; flyOut(); cur = null; open = false; render(); scrollTo(0, 0);
+  cue(n === 1 ? 'wrong' : 'right'); leaving ||= n === 1 ? 'left' : 'right'; flyOut(); cur = null; open = false; render(); scrollTo(0, 0);
 }
 
 // ---------- iPhone widget, drawn by the app Scriptable (revise-widget.js) ----------
@@ -251,15 +252,15 @@ function setting(k) {
   const s = SETTINGS[k], v = set[k], id = `id="s-${k}" data-set="${k}"`, help = s.h ? `<small id="h-${k}">${s.h}</small>` : '', by = s.h ? `aria-describedby="h-${k}"` : '';
   const box = { on: () => `<input type="checkbox" role="switch" ${id} ${by} ${v ? 'checked' : ''}>`, num: () => `<span class="unit"><input type="number" inputmode="numeric" ${id} ${by} value="${v}" min="${s.min}" max="${s.max}">${s.u || ''}</span>`,
     pick: () => `<select ${id} ${by}>${Object.entries(s.o).map(([o, t]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`, slide: () => `<output class="num" for="s-${k}">${v}${s.u}</output><input type="range" ${id} ${by} value="${v}" min="${s.min}" max="${s.max}" step="${s.step}">`,
-    steps: () => `<input type="text" ${id} ${by} value="${esc(v)}" autocapitalize="off" autocomplete="off">`, weights: () => `<textarea rows="3" ${id} ${by} placeholder="Standard values">${esc(v)}</textarea>` }[s.t]();
+    text: () => `<input type="text" ${id} ${by} value="${esc(v)}" maxlength="${s.most}" autocomplete="off">`, steps: () => `<input type="text" ${id} ${by} value="${esc(v)}" autocapitalize="off" autocomplete="off">`, weights: () => `<textarea rows="3" ${id} ${by} placeholder="Standard values">${esc(v)}</textarea>` }[s.t]();
   return `<div class="set t-${s.t}"><label for="s-${k}">${s.n}</label>${box}${help}</div>`;
 }
 function settingsPage(panel) {
   if (!Object.hasOwn(PANELS, panel)) return (packs.size ? '' : up('#/', 'Start')) + title('Settings') + `<div class="list">${Object.entries(PANELS).map(([k, [n, text]]) => `<a class="row" href="#/set/${k}"><b>${n}</b><span class="count" aria-hidden="true">›</span><small>${text}</small></a>`).join('')}</div><h2>Sync</h2><a class="btn wide" href="#/sync">${link ? 'Sync is on' : 'Sync between my devices'}</a>${native ? `<a class="btn wide" href="#/anki">${meta.has('anki') ? 'Anki is connected' : 'Connect Anki on my laptop'}</a>` : ''}${canUpdate ? '<h2>App</h2><a class="btn wide" href="#/update">App updates</a>' : ''}${native ? '<h2>Widget</h2><p class="soft">Hold an empty place on your home screen, tap <b>Widgets</b> and choose <b>Revise</b>.</p>' : '<h2>iPhone widget</h2><a class="btn wide" href="#/widget">Show my cards on the home screen</a>'}<h2>Help</h2>${helpLink()}<h2>Reset</h2><button class="wide" data-do="resetSettings">Put all settings back to standard</button>`;
   const at = meta.get('backup'), items = Object.keys(SETTINGS).filter(k => SETTINGS[k].p === panel).map(setting).join('');
   return up('#/set', 'Settings') + title(PANELS[panel][0]) + (panel === 'look' ? '<h2>Theme</h2>' + looks() + '<h2>Display</h2>' : '') +
-    (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>${packs.size ? `<h2>All cards in one file</h2><p class="soft">All ${plural(packs.size, 'subject')} with pictures and your own cards, without your progress. Load it on another device with the button above.</p><button class="wide" data-do="exportAll">Export all cards</button>` : ''}` : '') + `<div class="list sets">${items}</div>` +
-    (panel === 'data' ? `<h2>Delete cards</h2>${gone.size ? `<p class="soft">${plural(gone.size, 'card')} deleted. <button class="plain" data-do="restoreAll">Restore them all</button></p>` : ''}${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<div class="set"><span>${esc(s)}</span><span class="two-btn"><a class="btn" href="#/del/${key(s)}" aria-label="Delete parts of ${esc(s)}">Parts</a><button data-do="dropSubject" data-s="${esc(s)}" aria-label="Delete all of ${esc(s)}">All</button></span></div>`).join('')}</div><p class="soft"><b>Parts</b> deletes chapters, pictures or lookalikes, and you can restore them. <b>All</b> removes the whole subject and frees its space. Your progress in it returns when you load its file again.</p>` : '<p class="soft">None yet.</p>'}<h2>Start from zero</h2><button class="wide" data-do="resetProgress">Delete all my progress</button>` : '');
+    (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>${packs.size ? `<h2>All cards in one file</h2><p class="soft">All ${plural(packs.size, 'subject')} with pictures and your own cards, without your progress. Load it on another device with the button above.</p><button class="wide" data-do="exportAll">Export all cards</button>` : ''}` : '') + `<div class="list sets">${items}</div>` + (panel === 'sound' ? soundList() : '') +
+    (panel === 'data' ? `<h2>Delete cards</h2>${gone.size ? `<p class="soft">${plural(gone.size, 'card')} deleted. <button class="plain" data-do="restoreAll">Restore them all</button></p>` : ''}${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<div class="set"><span>${esc(s)}</span><span class="two-btn"><a class="btn" href="#/del/${key(s)}" aria-label="Delete parts of ${esc(s)}">Parts</a><button data-do="dropSubject" data-s="${esc(s)}" aria-label="Delete all of ${esc(s)}">All</button></span></div>`).join('')}</div><p class="soft"><b>Parts</b> deletes chapters, pictures or lookalikes, and you can restore them. <b>All</b> removes the whole subject and frees its space. Your progress in it returns when you load its file again.</p>` : '<p class="soft">None yet.</p>'}<h2>Start a part again</h2>${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<a class="row" href="#/reset/${key(s)}"><b>${esc(s)}</b><span class="count" aria-hidden="true">›</span></a>`).join('')}</div>` : '<p class="soft">None yet.</p>'}<h2>Start from zero</h2><button class="wide" data-do="resetProgress">Delete all my progress</button>` : '');
 }
 
 // ---------- a picture for every part of a theme ----------

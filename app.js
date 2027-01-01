@@ -1,6 +1,7 @@
 'use strict';
 // ---------- themes ----------
-const THEMES = { scrub: ['Earth', 'Clay, sand and olive'], meadow: ['Meadow', 'Hand-drawn hills, big skies and paper'], web: ['Web City', 'Comic book red and blue, night rooftops'] };
+const THEMES = { scrub: ['Earth', 'Clay, sand and olive'], meadow: ['Meadow', 'Hand-drawn hills, big skies and paper'], web: ['Web City', 'Comic book red and blue, night rooftops'],
+  arc: ['Arc Armour', 'Red and gold metal, a glowing core, blue displays'], quest: ['Pocket Quest', 'Tall grass, badges and a small companion'] };
 let theme = 'scrub';
 try { if (Object.hasOwn(THEMES, localStorage.theme)) theme = localStorage.theme; } catch { }
 function useTheme(t) { theme = t; document.documentElement.dataset.theme = t; try { localStorage.theme = t; } catch { } applySettings(); applyArt(); }
@@ -239,7 +240,9 @@ const doneToday = () => { const t = dayOf(Date.now()); return [...states.values(
 function buddy(mood = 'hello', t = theme) {
   if (!set.buddy) return '';
   const own = slotImg('buddy-' + mood, 'buddy', t) || ownArt('buddy', t, 'buddy'); if (own) return own;
-  const extra = { scrub: '', meadow: '<path d="M66 13C64 3 72-5 84-6c0 11-7 19-18 19zM66 13L78 0" class="leaf"/>', web: '<path d="M62 14V-60" class="thread"/><path d="M29 47q16-9 33 0 17-10 35-3-1 14-16 15-11 0-18-7-6 9-18 10-14 0-16-15z" class="mask"/>' }[t];
+  const extra = { scrub: '', meadow: '<path d="M66 13C64 3 72-5 84-6c0 11-7 19-18 19zM66 13L78 0" class="leaf"/>', web: '<path d="M62 14V-60" class="thread"/><path d="M29 47q16-9 33 0 17-10 35-3-1 14-16 15-11 0-18-7-6 9-18 10-14 0-16-15z" class="mask"/>',
+    arc: '<path d="M28 44q34-9 68-5l1 22-11 9H42l-12-7z" class="visor"/><path d="M62 15v9M52 16l10-5 10 4" class="crest"/><circle cx="63" cy="83" r="9" class="ring"/><circle cx="63" cy="83" r="4.500" class="core"/>',
+    quest: '<path d="M33 19C24 6 24-6 30-15c9 5 15 15 17 29zM80 12c1-13 6-22 15-28 5 9 5 21-1 32z" class="ear"/><path d="M34 11c-3-6-3-11-1-16 4 3 6 8 7 14zM87 7c1-6 3-11 6-14 1 5 0 10-3 15z" class="inner"/><path d="M101 76c10 2 17-4 14-13 7 2 9 16 1 22-5 4-11 4-16 1z" class="ear"/>' }[t];
   const eyes = { hello: '<g class="blink"><circle cx="47" cy="52" r="4.5"/><circle cx="75" cy="50" r="4.5"/></g>', happy: '<path d="M41 54q6-9 12 0M69 52q6-9 12 0" class="l"/>', sleepy: '<path d="M41 52q6 6 12 0M69 50q6 6 12 0" class="l"/>' }[mood];
   const mouth = { hello: '<path d="M54 64q8 8 16-1" class="l"/>', happy: '<path d="M52 62q10 17 20-1z"/>', sleepy: '<ellipse cx="63" cy="67" rx="3.5" ry="4"/>' }[mood];
   return `<svg class="buddy ${mood} b-${t}" viewBox="0 0 120 112" aria-hidden="true"><ellipse cx="62" cy="106" rx="34" ry="4" class="shade"/>
@@ -283,6 +286,16 @@ const SCENES = {
     <g transform="translate(232 178)"><path d="M0 0h30v17H0z" class="wall"/><path d="M-5 1L15-15 35 1z" class="roof"/><path d="M12 6h6v11h-6zM22-16h4v10h-4z" class="door"/></g>
     <path d="M0 236q110-30 220-10t180-12v46H0z" class="h3"/><path d="M247 196q-6 20-40 30t-52 34h44q8-20 32-30t22-34z" class="road"/>
     <g class="flowers">${range(16, i => `<circle cx="${(i * 53 + 14) % 400}" cy="${238 + (i * 7) % 18}" r="${2 + i % 2}"/>`)}</g><g class="flies">${range(9, i => `<circle cx="${(i * 97 + 30) % 400}" cy="${120 + (i * 31) % 100}" r="2"/>`)}</g>`,
+  arc: () => `<rect width="400" height="260" class="s1"/><g class="grid">${range(9, i => `<path d="M0 ${150 + i * i * 2}H400"/>`)}${range(13, i => `<path d="M200 130L${i * 110 - 460} 262"/>`)}</g>
+    <g class="hud" transform="translate(292 104)"><circle r="78" class="thin"/><circle r="66" class="dash"/><circle r="50" class="thick"/>${range(12, i => `<path d="M0-44v10" transform="rotate(${i * 30})" class="coil"/>`)}<circle r="27" class="glow"/><circle r="17" class="core"/><path d="M0-9L8 5H-8z" class="tri"/></g>
+    <g class="hud"><path d="M400 214h-46l-8-8h-60M386 228h-40" class="thin"/></g>
+    <path d="M0 260V206l60-22 54 16 30 60z" class="h1"/><path d="M0 222l56-20 44 13 14 45H0z" class="h2"/><path d="M0 206l60-22 54 16" class="edge"/>`,
+  quest: () => `<rect width="400" height="260" class="s1"/><circle cx="236" cy="50" r="20" class="sun"/><g class="cloud">${cloud(318, 56, .9)}${cloud(190, 92, .5)}</g>
+    <path d="M0 150l54-52 38 34 50-62 62 70 44-40 56 54 46-36 50 42v110H0z" class="h1"/><path d="M142 70l-17 21 11 6 8-7 9 9 10-5zM54 98l-13 13 9 4 6-5 9 5 4-3z" class="snow"/>
+    <path d="M0 178q100-30 210-12t190-10v104H0z" class="h2"/><g class="tree">${[[30, 176, 1], [64, 172, .8], [336, 164, 1.1], [372, 168, .85], [304, 166, .7]].map(([x, y, k]) => `<g transform="translate(${x} ${y}) scale(${k})"><path d="M-3 0h6v10h-6z" class="trunk"/><path d="M0-44l17 24H9l13 21h-44l13-21h-8z"/></g>`).join('')}</g>
+    <path d="M182 168q40 12 20 34t-60 58h112q16-34-8-52t4-40z" class="road"/>
+    <g class="sign" transform="translate(262 196)"><path d="M12 14h4v20h-4z" class="trunk"/><path d="M-4-6h36v20H-4z" class="wall"/><path d="M2 0h24M2 6h16" class="ink"/></g>
+    <g class="grass">${range(3, r => range(24, i => `<path d="M${i * 18 - 6 + (r % 2) * 9} ${222 + r * 17}q-2-13-9-17 9 1 12 9 1-10 6-16-1 9 1 16 4-8 11-9-7 6-8 17z" class="g${r}"/>`))}</g><g class="flies">${range(8, i => `<circle cx="${(i * 97 + 30) % 400}" cy="${130 + (i * 31) % 80}" r="2"/>`)}</g>`,
   web: () => `<rect width="400" height="260" class="s1"/><circle cx="246" cy="112" r="34" class="sun"/><g class="dots">${range(70, i => `<circle cx="${(i % 14) * 12 + 6}" cy="${Math.floor(i / 14) * 12 + 190}" r="${4.5 - Math.floor(i / 14) * .5}"/>`)}</g>
     <path d="M0 150h34v-26h28v40h22V96h36v60h26v-34h30v50h24v-74h12V82h8v16h12v60h28v-40h34v56h26v-30h40v130H0z" class="h1"/>
     <path d="M0 196h44v-30h40v44h30v-66h46v70h36v-40h40v56h34v-84h36v70h34v-32h60v116H0z" class="h2"/>
@@ -357,7 +370,7 @@ function home() {
   const parts = [[q.repeat, 'to repeat'], [q.left, 'new'], [learning, 'being learnt']].filter(x => x[0]).map(x => x.join(' ')).join(', ');
   const hour = new Date().getHours(), did = doneToday(), hello = hour >= 4 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
   const extra = [...packs.values()].flatMap(p => { const k = key(p.subject), i = (p.pics || []).findIndex(c => solved(c.q) < c.q.length); return [i >= 0 && ['Picture quiz', p.subject, `#/p/${k}/${i}`], solved(p.looks) < p.looks.length && ['Lookalikes', p.subject, `#/l/${k}`]].filter(Boolean); });
-  return `<div class="hi"><div><h1>${hello}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a>${syncLine()}${ankiLine()}</div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
+  return `<div class="hi"><div><h1>${hello}${set.name ? `, ${esc(set.name)}` : ''}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a>${syncLine()}${ankiLine()}</div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
     <section class="today ${n ? '' : 'none'} ${n && (artKeys('scene').length || art.has(slotKey('today'))) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? 'card' : 'cards'} to review</div><p>${parts}</p><a class="btn" href="#/r">Start reviews <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
     ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${set.newDay} new a day.</p>` : ''}
     <div class="pair"><a class="btn" href="#/custom">Custom study</a><a class="btn" href="#/new">Add a card</a></div>
@@ -378,14 +391,15 @@ function subject(p) {
   const only = due(Date.now(), p.subject).n;
   return up('#/subjects', 'Subjects') + banner(p.subject) + `<div class="named">${badge(p.subject)}<h1>${esc(p.subject)}</h1></div>` + (only ? `<a class="btn wide" href="#/r/${k}">Review only this subject: ${plural(only, 'card')}</a>` : '') + `<h2>Chapters</h2><div class="list">${p.chapters.map((c, i) => row(`#/c/${k}/${i}`, c.name, solved(c.q), c.q.length, `${[...byTopic(c).keys()].map(esc).join(', ')} ${missedTag(missedIn(c.q))}`)).join('')}</div>
     ${p.pics?.length ? `<h2>Picture quiz</h2><div class="list">${p.pics.map((c, i) => row(`#/p/${k}/${i}`, c.name, solved(c.q), c.q.length)).join('')}</div>` : ''}
-    ${p.looks.length ? `<h2>Lookalikes</h2><div class="list">${row(`#/l/${k}`, 'Easy to mix up', solved(p.looks), p.looks.length, 'Compare conditions side by side')}</div>` : ''}`;
+    ${p.looks.length ? `<h2>Lookalikes</h2><div class="list">${row(`#/l/${k}`, 'Easy to mix up', solved(p.looks), p.looks.length, 'Compare conditions side by side')}</div>` : ''}
+    <h2>Start again</h2><a class="btn wide" href="#/reset/${k}">Reset this subject or parts of it</a>`;
 }
 
 function chapter(p, i) {
   const c = p.chapters[i], k = key(p.subject), done = solved(c.q);
   return up('#/s/' + k, p.subject) + title(esc(c.name), `${done} of ${c.q.length} questions solved`) +
-    (done < c.q.length ? `<a class="btn go wide" href="#/q/${k}/${i}">${done ? 'Continue' : 'Start solving'}</a>` : '<button class="wide" data-do="again">Solve this chapter again</button>') + `<a class="btn wide" href="#/del/${k}">Delete cards</a>` +
-    [...byTopic(c)].map(([t, qs]) => `<h2>${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<a class="row q" href="#/q/${k}/${i}/${q[0]}"><span class="tick ${on ? 'on' : ''}" role="img" aria-label="${on ? 'solved' : 'not solved'}">${on ? '✓' : ''}</span><span>${q[1]}</span></a>`; }).join('')}</div>`).join('');
+    (done < c.q.length ? `<a class="btn go wide" href="#/q/${k}/${i}">${done ? 'Continue' : 'Start solving'}</a>` : '<button class="wide" data-do="again">Solve this chapter again</button>') + `<div class="pair"><a class="btn" href="#/reset/${k}/${i}">Reset progress</a><a class="btn" href="#/del/${k}">Delete cards</a></div>${done ? '<p class="soft">Solved by mistake? Tap its ✓ to take it back.</p>' : ''}` +
+    [...byTopic(c)].map(([t, qs]) => `<h2>${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<div class="row q">${on ? `<button class="tick on" data-do="unsolve" data-g="${q[0]}" aria-label="Solved. Mark as not solved">✓</button>` : '<span class="tick" role="img" aria-label="not solved"></span>'}<a href="#/q/${k}/${i}/${q[0]}">${q[1]}</a></div>`; }).join('')}</div>`).join('');
 }
 
 const looks = () => `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}" data-palette="${set.palette}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
@@ -474,6 +488,7 @@ function view({ page, s, p, i, g }) {
   if (page === 'update') return updatePage();
   if (page === 'widget') return widgetPage();
   if (page === 'del') return partsPage(p);
+  if (page === 'reset') return resetPage(p, i);
   if (page === 'pics') return picturesPage();
   if (page === 'pic') return picturePage(s);
   if (!packs.size) return start();
@@ -496,10 +511,10 @@ function render() {
   const page = view(r);
   $app.innerHTML = page; $app.className = page.includes('class="two"') ? '' : 'solo';
   document.body.className = study ? 'study' : packs.size ? '' : 'empty';
-  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', widget: 'set', sync: 'set', anki: 'set' }[r.page] ?? r.page) : '';
+  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', reset: 'subjects', widget: 'set', sync: 'set', anki: 'set', update: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
-  showPictures(); heatToday(); afterRender(study); studyExtras(study); showWall(study);
+  showPictures(); heatToday(); afterRender(study); studyExtras(study); showWall(study); soundPage(study);
   shownAt = Date.now();
 }
 let urls = [];
@@ -529,6 +544,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !o
 async function put(v, entry) {        // answer the card on screen; the page moves on at once, saving goes on behind it
   const g = cur; past.push({ g, before: states.get(g), hash: location.hash, entry, list: session && [...session.list] }); if (past.length > 100) past.shift();
   const done = [setState(g, v)]; if (entry) { log.push(entry); done.push(save('log', new Map(), entry[0], entry)); }
+  if (entry ? entry[2] === 1 : !v?.done) cue('wrong'); else if (!missedNow) cue('right'); missedNow = false;
   if (session && location.hash === '#/x') session.list = session.list.filter(x => x !== g);
   if (!leaving) leaving = entry ? { 1: 'left', 2: 'down', 3: 'right', 4: 'up' }[entry[2]] : v?.done ? 'right' : 'left'; flyOut(); cur = null; open = false; render(); scrollTo(0, 0); await Promise.all(done);
 }
@@ -541,7 +557,7 @@ const ACTIONS = {
   palette(b) { spread(b, () => { set.palette = b.dataset.k; applySettings(); const y = scrollY; render(); scrollTo(0, y); $app.querySelector('.palettes [aria-checked=true]').focus({ preventScroll: true }); }); },
   file: () => $file.click(), backup,
   demo(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.querySelector('small').textContent = on ? 'Added to daily reviews (only an example)' : ''; },
-  show() { open = true; render(); },
+  show() { open = true; render(); cue('show'); },
   async next() {
     const { page, p, i, g } = route(), done = put({ ...flagOnly(states.get(cur)), done: Date.now() });
     if (page === 'q' && g) location.replace(`#/q/${key(p.subject)}/${i}`);     // opened from a list: go on with the next unsolved one
@@ -560,10 +576,10 @@ const ACTIONS = {
   async miss(b) {
     const g = b.dataset.g, s = states.get(g); if (s && s.first !== undefined) return;
     const on = inReviews(s), done = setState(g, on ? flagOnly(s) : { ...flagOnly(s), on: Date.now() });
-    b.setAttribute('aria-pressed', !on); b.querySelector('small').textContent = factNote(states.get(g)); await done;      // no new page: keep the scroll position
+    if (!on) { missedNow = true; cue('wrong'); } b.setAttribute('aria-pressed', !on); b.querySelector('small').textContent = factNote(states.get(g)); await done;      // no new page: keep the scroll position
   },
   async undo() {
-    const l = past.pop(); if (!l) return; const done = [setState(l.g, l.before)];
+    const l = past.pop(); if (!l) return; missedNow = false; const done = [setState(l.g, l.before)];
     if (l.entry) { log = log.filter(x => x !== l.entry); done.push(save('log', new Map(), l.entry[0])); }
     if (session && l.list) session.list = l.list;
     if (location.hash !== l.hash) { location.hash = l.hash; await new Promise(r => addEventListener('hashchange', r, { once: true })); }

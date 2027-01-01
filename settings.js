@@ -4,10 +4,11 @@ const native = window.ReviseApp;       // inside the Android app: what the phone
 const PANELS = {
   look: ['Look', 'Themes, your own pictures for every part, text size, light or dark'], reviews: ['Daily reviews', 'How many cards a day and in which order'],
   spacing: ['Spacing', 'When cards come back: FSRS, steps, longest wait'], hard: ['Difficult cards', 'What happens to cards you keep forgetting'],
-  solving: ['While solving', 'Buttons, timer, swipes, screen'], data: ['Cards and backup', 'Load, add, back up, delete'],
+  solving: ['While solving', 'Buttons, timer, swipes, screen'], sound: ['Sounds and music', 'Built-in sounds or your own files for each moment'], data: ['Cards and backup', 'Load, add, back up, delete'],
 };
 const SETTINGS = {
   palette: { p: 'theme', t: 'pick', d: 'clay', o: { clay: 'Clay and olive', forest: 'Forest floor', desert: 'Desert dusk', coffee: 'Coffee', stone: 'River stone', harvest: 'Harvest' }, n: 'Colours of Earth' },       // chosen under the theme, not in a panel
+  name: { p: 'look', t: 'text', d: '', most: 30, n: 'My name', h: 'Shown after the greeting on Today. Leave it empty for no name.' },
   mode: { p: 'look', t: 'pick', d: 'auto', o: { auto: 'Same as my device', light: 'Always light', dark: 'Always dark' }, n: 'Light or dark' },
   size: { p: 'look', t: 'slide', d: 100, min: 80, max: 150, step: 5, u: '%', n: 'Text size' },
   font: { p: 'look', t: 'pick', d: 'theme', o: { theme: 'From the theme', plain: 'Plain', serif: 'Serif', round: 'Rounded' }, n: 'Letters on the cards' },
@@ -37,12 +38,16 @@ const SETTINGS = {
   autoShow: { p: 'solving', t: 'num', d: 0, min: 0, max: 300, u: 'seconds', n: 'Show the answer by itself after', h: '0 turns this off.' },
   vibrate: { p: 'solving', t: 'on', d: false, n: 'Vibrate on a tap', h: 'Works on Android.' },
   awake: { p: 'solving', t: 'on', d: false, n: 'Keep the screen on' },
+  sound: { p: 'sound', t: 'on', d: false, n: 'Play sounds and music' },
+  soundVol: { p: 'sound', t: 'slide', d: 70, min: 0, max: 100, step: 5, u: '%', n: 'Loudness of the sounds' },
+  musicVol: { p: 'sound', t: 'slide', d: 30, min: 0, max: 100, step: 5, u: '%', n: 'Loudness of the music' },
   backupDays: { p: 'data', t: 'num', d: 7, min: 0, max: 365, u: 'days', n: 'Remind me to back up after', h: '0 turns this off.' },
 };
 function goodSetting(k, v) {       // the value if it is allowed, else undefined
   const s = SETTINGS[k]; if (!s) return;
   if (s.t === 'on') return typeof v === 'boolean' ? v : undefined;
   if (s.t === 'pick') return Object.hasOwn(s.o, v) ? v : undefined;
+  if (s.t === 'text') return typeof v === 'string' ? v.trim().slice(0, s.most) : undefined;
   if (s.t === 'steps') return typeof v === 'string' && parseSteps(v) ? v.trim() : undefined;
   if (s.t === 'weights') return v === '' || typeof v === 'string' && parseWeights(v) ? v.trim() : undefined;
   return Number.isInteger(v) && v >= s.min && v <= s.max ? v : undefined;
