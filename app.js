@@ -7,6 +7,10 @@ function useTheme(t) {
   theme = t; document.documentElement.dataset.theme = t; try { localStorage.theme = t; } catch { }
   document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); });
 }
+// Pictures the user chose for a theme. They are kept only on this device ('art:<theme>:<scene or buddy>' in the meta store).
+const art = new Map();
+function showArt(k, blob) { if (art.has(k)) URL.revokeObjectURL(art.get(k)); blob ? art.set(k, URL.createObjectURL(blob)) : art.delete(k); }
+const ownArt = (kind, t, cls) => art.has(`art:${t}:${kind}`) ? `<img class="${cls} own" src="${art.get(`art:${t}:${kind}`)}" alt="">` : '';
 useTheme(theme); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => useTheme(theme));
 const NEW_A_DAY = 25, AHEAD = 20 * MIN;       // a card in its 10-minute wait is shown early when nothing else is left
 const $app = document.getElementById('app'), $file = document.getElementById('file');
@@ -30,6 +34,7 @@ async function openDb() {
     k.forEach((x, i) => map.set(x, v[i]));
   }
   packs.forEach(addCards);
+  meta.forEach((v, k) => { if (k.startsWith('art:')) showArt(k, v); });
 }
 async function save(store, map, k, v) {
   v === undefined ? map.delete(k) : map.set(k, v);
@@ -37,7 +42,7 @@ async function save(store, map, k, v) {
     const t = db.transaction(store, 'readwrite'), s = t.objectStore(store);
     v === undefined ? s.delete(k) : s.put(v, k);
     await finished(t);
-  } catch (e) { alert('This answer could not be saved on your phone. Free some space, then close and open the app again.\n' + e); }
+  } catch (e) { alert('This could not be saved on your device. Free some space, then close and open the app again.\n' + e); }
 }
 const setState = (g, v) => save('states', states, g, v);
 function addCards(p) { Object.entries(p.facts).forEach(([g, c]) => cards.set(g, [...c, p.subject])); [...p.looks, ...allPics(p)].forEach(([g, f, b]) => cards.set(g, [f, b, p.subject])); }
@@ -113,6 +118,7 @@ const doneToday = () => { const t = dayOf(Date.now()); return [...states.values(
 // ---------- looks: the little card, subject colours and icons ----------
 // mood: hello, happy or sleepy
 function buddy(mood = 'hello', t = theme) {
+  const own = ownArt('buddy', t, 'buddy'); if (own) return own;
   const extra = { scrub: '', meadow: '<path d="M66 13C64 3 72-5 84-6c0 11-7 19-18 19zM66 13L78 0" class="leaf"/>', web: '<path d="M62 14V-60" class="thread"/><path d="M29 47q16-9 33 0 17-10 35-3-1 14-16 15-11 0-18-7-6 9-18 10-14 0-16-15z" class="mask"/>' }[t];
   const eyes = { hello: '<g class="blink"><circle cx="47" cy="52" r="4.5"/><circle cx="75" cy="50" r="4.5"/></g>', happy: '<path d="M41 54q6-9 12 0M69 52q6-9 12 0" class="l"/>', sleepy: '<path d="M41 52q6 6 12 0M69 50q6 6 12 0" class="l"/>' }[mood];
   const mouth = { hello: '<path d="M54 64q8 8 16-1" class="l"/>', happy: '<path d="M52 62q10 17 20-1z"/>', sleepy: '<ellipse cx="63" cy="67" rx="3.5" ry="4"/>' }[mood];
@@ -163,8 +169,8 @@ const SCENES = {
     <g class="lit">${range(26, i => `<path d="M${[10, 24, 56, 70, 122, 136, 148, 204, 218, 282, 296, 352, 372][i % 13]} ${(i < 13 ? 206 : 222) + (i * 5) % 9}h6v8h-6z"/>`)}</g>
     <g class="webline">${[0, 18, 36, 54, 72, 90].map(a => `<path d="M400 0L${400 - 190 * Math.cos(a * Math.PI / 180)} ${190 * Math.sin(a * Math.PI / 180)}"/>`).join('')}${[40, 75, 112, 150].map(d => `<path d="M${range(6, i => { const p = (a, q) => `${(400 - q * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(q * Math.sin(a * Math.PI / 180)).toFixed(1)}`; return i ? `Q${p(i * 18 - 9, d * .86)} ${p(i * 18, d)}` : p(0, d); })}"/>`).join('')}</g>`,
 };
-const scene = (t = theme, cls = '') => SCENES[t] ? `<svg class="scene sc-${t} ${cls}" viewBox="0 0 400 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${SCENES[t]()}</svg>` : '';
-const banner = () => SCENES[theme] ? `<div class="banner">${scene()}</div>` : '';
+const scene = (t = theme, cls = '') => ownArt('scene', t, 'scene') || (SCENES[t] ? `<svg class="scene sc-${t} ${cls}" viewBox="0 0 400 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${SCENES[t]()}</svg>` : '');
+const banner = () => { const x = scene(); return x ? `<div class="banner">${x}</div>` : ''; };
 
 const confetti = () => `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i * 13) % 10};--c:${i % 4}"></i>`).join('')}</div>`;
 
@@ -230,9 +236,9 @@ function home() {
   const hour = new Date().getHours(), did = doneToday(), hello = hour >= 4 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
   const extra = [...packs.values()].flatMap(p => { const k = key(p.subject), i = (p.pics || []).findIndex(c => solved(c.q) < c.q.length); return [i >= 0 && ['Picture quiz', p.subject, `#/p/${k}/${i}`], solved(p.looks) < p.looks.length && ['Lookalikes', p.subject, `#/l/${k}`]].filter(Boolean); });
   return `<div class="hi"><div><h1>${hello}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/look">Theme: ${THEMES[theme][0]}</a></div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
-    <section class="today ${n ? '' : 'none'}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? 'card' : 'cards'} to review</div><p>${parts}</p><a class="btn" href="#/r">Start reviews <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
+    <section class="today ${n ? '' : 'none'} ${n && art.has(`art:${theme}:scene`) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? 'card' : 'cards'} to review</div><p>${parts}</p><a class="btn" href="#/r">Start reviews <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
     ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${NEW_A_DAY} new a day.</p>` : ''}
-    ${r ? `<h2>Continue solving</h2><div class="list">${row(`#/q/${key(r[0].subject)}/${r[1]}`, r[0].chapters[r[1]].name, solved(r[0].chapters[r[1]].q), r[0].chapters[r[1]].q.length, esc(r[0].subject), r[0].subject)}</div>` : ''}
+    ${r ? `<h2>Continue solving</h2><div class="list film">${row(`#/q/${key(r[0].subject)}/${r[1]}`, r[0].chapters[r[1]].name, solved(r[0].chapters[r[1]].q), r[0].chapters[r[1]].q.length, esc(r[0].subject), r[0].subject)}</div>` : ''}
     ${states.size < 20 ? `<h2>New here?</h2>${helpLink()}` : ''}
     ${extra.length ? `<h2>For a change</h2><div class="tiles">${extra.slice(0, 4).map(([t, s, h]) => `<a class="tile" ${hue(s)} href="${h}">${badge(s)}<span><b>${t}</b><small>${esc(s)}</small></span></a>`).join('')}</div>` : ''}
     ${states.size > 20 && (!at || Date.now() - at > 7 * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
@@ -254,7 +260,9 @@ function chapter(p, i) {
     [...byTopic(c)].map(([t, qs]) => `<h2>${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = states.has(q[0]); return `<a class="row q" href="#/q/${k}/${i}/${q[0]}"><span class="tick ${on ? 'on' : ''}" role="img" aria-label="${on ? 'solved' : 'not solved'}">${on ? '✓' : ''}</span><span>${q[1]}</span></a>`; }).join('')}</div>`).join('');
 }
 
-const looks = () => up('#/progress', 'Progress') + title('Choose a theme', 'Each one follows the light or dark setting of your device.') + `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>`;
+const looks = () => up('#/progress', 'Progress') + title('Choose a theme', 'Each one follows the light or dark setting of your device.') + `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
+  <h2>Your own pictures for ${THEMES[theme][0]}</h2><p class="soft">Choose any picture from your device. It stays on this device and is not in the backup.</p>
+  ${[['scene', 'Background', 'A wide picture works best.'], ['buddy', 'Character', 'A PNG with a clear background works best.']].map(([k, name, text]) => `<div class="own-pic"><div><b>${name}</b><small>${text}</small></div><button data-do="art" data-k="${k}">${art.has(`art:${theme}:${k}`) ? 'Change' : 'Choose'}</button>${art.has(`art:${theme}:${k}`) ? `<button class="plain" data-do="noArt" data-k="${k}" aria-label="Remove ${name.toLowerCase()} picture">Remove</button>` : ''}</div>`).join('')}`;
 
 // ---------- search ----------
 let index = null;
@@ -383,6 +391,21 @@ const ACTIONS = {
     d.addEventListener('click', () => d.close()); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
   },
   theme(b) { useTheme(b.dataset.t); render(); $app.querySelector('[aria-checked=true]').focus({ preventScroll: true }); },
+  art(b) {
+    const k = `art:${theme}:${b.dataset.k}`, i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.hidden = true; document.body.append(i);
+    i.addEventListener('cancel', () => i.remove());
+    i.addEventListener('change', async () => {
+      const f = i.files[0]; i.remove(); if (!f) return;
+      try {
+        const bmp = await createImageBitmap(f), z = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');     // phone photos are far bigger than the screen needs
+        c.width = Math.max(1, Math.round(bmp.width * z)); c.height = Math.max(1, Math.round(bmp.height * z)); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        const blob = await new Promise((ok, no) => c.toBlob(x => x ? ok(x) : no(Error('empty')), 'image/webp', .85));
+        await save('meta', meta, k, blob); showArt(k, blob); render();
+      } catch { alert('This picture could not be used. Try a JPG or PNG.'); }
+    });
+    i.click();
+  },
+  async noArt(b) { const k = `art:${theme}:${b.dataset.k}`; showArt(k); const done = save('meta', meta, k); render(); await done; },
   file: () => $file.click(), backup,
   demo(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.querySelector('small').textContent = on ? 'Added to daily reviews (only an example)' : ''; },
   show() { open = true; render(); },

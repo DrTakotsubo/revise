@@ -36,7 +36,7 @@ The same guide is in the app under **How it works**.
 
 ## Themes
 
-Tap **Theme** on the Today page: **Scrubs** (calm green), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app.
+Tap **Theme** on the Today page: **Scrubs** (calm green), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app. You can also choose your own pictures as the background and the character of a theme. They stay on your device.
 
 ## Keep your progress safe
 
