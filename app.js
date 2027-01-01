@@ -35,6 +35,7 @@ const topics = new Map();
 let log = [], index = null;        // every answer in the reviews: [time, guid, button, kind (0 learning, 1 repeat), milliseconds, wait before it in days]
 // subject: pack, guid: state, guid: [front, back, subject]
 useTheme(theme);
+let link = null;       // {repo, token, sha, at} when this device syncs (sync.js)
 let db, open = false, cur = null, shownAt = 0, session = null;
 const past = [];     // for Undo
 
@@ -56,9 +57,13 @@ async function openDb() {
   }
   log = await req(db.transaction('log').objectStore('log').getAll());
   allCards();
+  link = meta.get('sync') || null;
   meta.forEach((v, k) => { if (k.startsWith('art:')) showArt(k, v); }); applyArt();
 }
 async function save(store, map, k, v) {
+  if (link && store === 'mine') { if (v) v = { ...v, m: Date.now() }; else { const x = { ...meta.get('mineGone'), [k]: Date.now() }; save('meta', meta, 'mineGone', x); } }
+  if (link && (store === 'mine' || store === 'log')) touched();
+  if (link && store === 'log' && v === undefined) save('meta', meta, 'undone', [...(meta.get('undone') || []), k]);
   v === undefined ? map.delete(k) : map.set(k, v);
   try {
     const t = db.transaction(store, 'readwrite'), s = t.objectStore(store);
@@ -66,7 +71,7 @@ async function save(store, map, k, v) {
     await finished(t);
   } catch (e) { alert('This could not be saved on your device. Free some space, then close and open the app again.\n' + e); }
 }
-const setState = (g, v) => save('states', states, g, v);
+function setState(g, v) { if (link) { v = { ...v, m: Date.now() }; touched(); } return save('states', states, g, v); }      // with sync, a card without progress keeps the time
 function addCards(p) { Object.entries(p.facts).forEach(([g, c]) => cards.set(g, [...c, p.subject])); [...p.looks, ...allPics(p)].forEach(([g, f, b]) => cards.set(g, [f, b, p.subject])); }
 
 const html = text => esc(text.trim()).replace(/\n/g, '<br>');
@@ -166,11 +171,11 @@ async function load(file) {
   } else if (isObject(p) && p.kind === 'backup' && isBackup(p)) {
     const n = Object.keys(p.states).length;
     if (!confirm(`Backup of ${new Date(p.at).toLocaleDateString()} with ${plural(n, 'card')}. It replaces the progress on this phone (${plural(states.size, 'card')}). Continue?`)) return;
-    const t = db.transaction(['states', 'mine', 'log'], 'readwrite'), done = finished(t), log2 = p.log || [];
+    const old = [...states.keys()], t = db.transaction(['states', 'mine', 'log'], 'readwrite'), done = finished(t), log2 = p.log || [];
     for (const [name, map, from] of [['states', states, p.states], ['mine', mine, p.mine || {}]]) { const s = t.objectStore(name); s.clear(); map.clear(); Object.entries(from).forEach(([g, v]) => { s.put(v, g); map.set(g, v); }); }
     const l = t.objectStore('log'); l.clear(); log2.forEach(x => l.put(x, x[0])); await done; log = log2;
     if (p.settings) { set = cleanSettings(p.settings); applySettings(); }
-    await storeOwnPics(p.pics); await save('meta', meta, 'gone', p.gone || []); allCards(); past.length = 0; cur = null; go('#/');
+    await storeOwnPics(p.pics); await setGone(p.gone || []); if (link) await replaced(Object.keys(p.states), old); allCards(); past.length = 0; cur = null; go('#/');
   } else alert(`${file.name || 'This'} is not a card file or a backup from this app. It was skipped.`);
 }
 
@@ -347,7 +352,7 @@ function home() {
   const parts = [[q.repeat, 'to repeat'], [q.left, 'new'], [learning, 'being learnt']].filter(x => x[0]).map(x => x.join(' ')).join(', ');
   const hour = new Date().getHours(), did = doneToday(), hello = hour >= 4 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
   const extra = [...packs.values()].flatMap(p => { const k = key(p.subject), i = (p.pics || []).findIndex(c => solved(c.q) < c.q.length); return [i >= 0 && ['Picture quiz', p.subject, `#/p/${k}/${i}`], solved(p.looks) < p.looks.length && ['Lookalikes', p.subject, `#/l/${k}`]].filter(Boolean); });
-  return `<div class="hi"><div><h1>${hello}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a></div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
+  return `<div class="hi"><div><h1>${hello}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p><a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a>${syncLine()}</div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
     <section class="today ${n ? '' : 'none'} ${n && (artKeys('scene').length || art.has(slotKey('today'))) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? 'card' : 'cards'} to review</div><p>${parts}</p><a class="btn" href="#/r">Start reviews <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
     ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${set.newDay} new a day.</p>` : ''}
     <div class="pair"><a class="btn" href="#/custom">Custom study</a><a class="btn" href="#/new">Add a card</a></div>
@@ -355,7 +360,7 @@ function home() {
     ${set.heat ? `<h2>My days</h2>${heatmap()}` : ''}
     ${states.size < 20 ? `<h2>New here?</h2>${helpLink()}` : ''}
     ${extra.length ? `<h2>For a change</h2><div class="tiles">${extra.slice(0, 4).map(([t, s, h]) => `<a class="tile" ${hue(s)} href="${h}">${badge(s)}<span><b>${t}</b><small>${esc(s)}</small></span></a>`).join('')}</div>` : ''}
-    ${set.backupDays && states.size > 20 && (!at || Date.now() - at > set.backupDays * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
+    ${!link && set.backupDays && states.size > 20 && (!at || Date.now() - at > set.backupDays * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
 }
 
 const place = s => [...packs.keys()].sort().indexOf(s);       // neighbours get different pictures
@@ -459,6 +464,7 @@ const STUDY = ['q', 'l', 'p', 'r', 'x'];
 function view({ page, s, p, i, g }) {
   if (page === 'help') return help();
   if (page === 'set') return settingsPage(s);
+  if (page === 'sync') return syncPage();
   if (page === 'widget') return widgetPage();
   if (page === 'del') return partsPage(p);
   if (page === 'pics') return picturesPage();
@@ -483,7 +489,7 @@ function render() {
   const page = view(r);
   $app.innerHTML = page; $app.className = page.includes('class="two"') ? '' : 'solo';
   document.body.className = study ? 'study' : packs.size ? '' : 'empty';
-  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', widget: 'set' }[r.page] ?? r.page) : '';
+  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', widget: 'set', sync: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
   showPictures(); heatToday(); studyExtras(study); showWall(study);
@@ -510,7 +516,7 @@ window.addEventListener('hashchange', e => {
   render(); scrollTo(0, study ? 0 : places.get(location.hash) || 0);
   if (r.page === 'find' && matchMedia('(hover: hover)').matches) document.getElementById('find').focus();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !open && db && !['find', 'new', 'edit', 'set', 'pic'].includes(route().page)) render(); });     // counts of a new day
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !open && db && !['find', 'new', 'edit', 'set', 'pic', 'sync'].includes(route().page)) render(); });     // counts of a new day
 
 // ---------- taps ----------
 async function put(v, entry) {        // answer the card on screen; the page moves on at once, saving goes on behind it

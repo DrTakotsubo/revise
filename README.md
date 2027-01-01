@@ -1,6 +1,6 @@
 # Revise
 
-A free flashcard app for your phone or laptop. It works without internet and has no account, no ads and no tracking.
+A free flashcard app for your phone or laptop. It works without internet and has no account needed, no ads and no tracking.
 
 **Open it: https://drtakotsubo.github.io/revise/**
 
@@ -47,7 +47,11 @@ The same guide is in the app under **How it works**.
 - **Delete cards:** ⋯ on a card, **Select several** in Search, or whole chapters under Settings > Cards and backup. Deleted cards can be restored.
 - **Statistics:** under Progress.
 
-Not included: syncing between devices and opening Anki's own `.apkg` files. Use a backup to move to another device.
+Not included: opening Anki's own `.apkg` files.
+
+## Sync
+
+**Settings > Sync between my devices** keeps your progress in a private project in your own GitHub account. You make the project and a key that works only for it. Devices are combined: for each card the latest answer counts. Card files are not synced, so load them once on every device.
 
 ## Themes
 

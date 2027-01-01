@@ -82,7 +82,12 @@ function selectBar() {
 const refind = () => { const y = scrollY; found(document.getElementById('find').value); scrollTo(0, y); };
 
 // ---------- deleting: the cards stay in the loaded subject, so they can be restored ----------
-async function setGone(list) { await save('meta', meta, 'gone', list); allCards(); topics.clear(); past.length = 0; if (session) session.list = session.list.filter(g => cards.has(g)); }
+async function replaced(now, old) {       // a loaded backup counts as the newest state, also for the other devices
+  const t = Date.now(), keep = new Set(now), tr = db.transaction('states', 'readwrite'), done = finished(tr); for (const g of new Set([...now, ...old])) { const s = keep.has(g) ? { ...states.get(g), m: t } : { m: t }; states.set(g, s); tr.objectStore('states').put(s, g); } await done; for (const g of mine.keys()) await save('mine', mine, g, mine.get(g)); touched();
+}
+async function setGone(list) {
+  if (link) { const now = new Set(list), at = { ...meta.get('goneAt') }, t = Date.now(); for (const g of list) if (!gone.has(g)) at[g] = t; for (const g of gone) if (!now.has(g)) at[g] = -t; await save('meta', meta, 'goneAt', at); touched(); }
+  await save('meta', meta, 'gone', list); allCards(); topics.clear(); past.length = 0; if (session) session.list = session.list.filter(g => cards.has(g)); }
 async function remove(list, ask = true) {
   const own = list.filter(g => g.startsWith('own'));
   if (ask && !confirm(`Delete ${plural(list.length, 'card')}? You can restore them under Search > Deleted.`)) return false;
@@ -234,6 +239,7 @@ function stats() {
 }
 
 // ---------- settings ----------
+function studySettings() { save('meta', meta, 'setAt', Date.now()); touched(); }
 function setting(k) {
   const s = SETTINGS[k], v = set[k], id = `id="s-${k}" data-set="${k}"`, help = s.h ? `<small id="h-${k}">${s.h}</small>` : '', by = s.h ? `aria-describedby="h-${k}"` : '';
   const box = { on: () => `<input type="checkbox" role="switch" ${id} ${by} ${v ? 'checked' : ''}>`, num: () => `<span class="unit"><input type="number" inputmode="numeric" ${id} ${by} value="${v}" min="${s.min}" max="${s.max}">${s.u || ''}</span>`,
@@ -242,7 +248,7 @@ function setting(k) {
   return `<div class="set t-${s.t}"><label for="s-${k}">${s.n}</label>${box}${help}</div>`;
 }
 function settingsPage(panel) {
-  if (!Object.hasOwn(PANELS, panel)) return (packs.size ? '' : up('#/', 'Start')) + title('Settings') + `<div class="list">${Object.entries(PANELS).map(([k, [n, text]]) => `<a class="row" href="#/set/${k}"><b>${n}</b><span class="count" aria-hidden="true">›</span><small>${text}</small></a>`).join('')}</div><h2>iPhone widget</h2><a class="btn wide" href="#/widget">Show my cards on the home screen</a><h2>Help</h2>${helpLink()}<h2>Reset</h2><button class="wide" data-do="resetSettings">Put all settings back to standard</button>`;
+  if (!Object.hasOwn(PANELS, panel)) return (packs.size ? '' : up('#/', 'Start')) + title('Settings') + `<div class="list">${Object.entries(PANELS).map(([k, [n, text]]) => `<a class="row" href="#/set/${k}"><b>${n}</b><span class="count" aria-hidden="true">›</span><small>${text}</small></a>`).join('')}</div><h2>Sync</h2><a class="btn wide" href="#/sync">${link ? 'Sync is on' : 'Sync between my devices'}</a><h2>iPhone widget</h2><a class="btn wide" href="#/widget">Show my cards on the home screen</a><h2>Help</h2>${helpLink()}<h2>Reset</h2><button class="wide" data-do="resetSettings">Put all settings back to standard</button>`;
   const at = meta.get('backup'), items = Object.keys(SETTINGS).filter(k => SETTINGS[k].p === panel).map(setting).join('');
   return up('#/set', 'Settings') + title(PANELS[panel][0]) + (panel === 'look' ? '<h2>Theme</h2>' + looks() + '<h2>Display</h2>' : '') +
     (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>${packs.size ? `<h2>All cards in one file</h2><p class="soft">All ${plural(packs.size, 'subject')} with pictures and your own cards, without your progress. Load it on another device with the button above.</p><button class="wide" data-do="exportAll">Export all cards</button>` : ''}` : '') + `<div class="list sets">${items}</div>` +
@@ -346,7 +352,7 @@ Object.assign(ACTIONS, {
   },
   async moreNew() { const n = +document.getElementById('c-more').value, old = meta.get('extra'); if (!(Number.isInteger(n) && n > 0 && n < 1000)) return toast('Please write a number from 1 to 999.'); await save('meta', meta, 'extra', { day: today_(), n: n + (old?.day === today_() ? old.n : 0) }); go('#/r'); },
   plan(b) { const k = b.dataset.k, [name, , kind, pick, keep] = PLANS[k], x = document.getElementById('c-' + k)?.value, list = pick(kind === 'days' ? Math.max(1, +x || 1) : x); if (!list.length) return toast('There are no cards for this right now.'); session = { name, list, n: list.length, save: keep }; go('#/x'); },
-  resetSettings() { if (!confirm('Put all settings back to standard? Your cards and progress stay.')) return; set = cleanSettings(); applySettings(); render(); },
+  resetSettings() { if (!confirm('Put all settings back to standard? Your cards and progress stay.')) return; set = cleanSettings(); applySettings(); studySettings(); render(); },
   async exportAll(b) {
     b.disabled = true; const old = b.textContent, index = [], parts = [];
     try {
@@ -361,7 +367,7 @@ Object.assign(ACTIONS, {
   },
   async resetProgress() {
     if (!confirm(`Delete all progress: ${plural(states.size, 'card')} and ${plural(log.length, 'answer')}? This cannot be undone. Save a backup first if you are not sure.`)) return;
-    const t = db.transaction(['states', 'log'], 'readwrite'), done = finished(t); t.objectStore('states').clear(); t.objectStore('log').clear(); await done; states.clear(); log = []; past.length = 0; session = null; render(); toast('All progress deleted');
+    const t = db.transaction(['states', 'log'], 'readwrite'), done = finished(t); t.objectStore('states').clear(); t.objectStore('log').clear(); await done; const were = [...states.keys()]; states.clear(); log = []; past.length = 0; if (link) { await save('meta', meta, 'cut', Date.now()); await replaced([], were); } session = null; render(); toast('All progress deleted');
   },
   async dropSubject(b) {
     const s = b.dataset.s; if (!confirm(`Delete the cards of ${s} from this device?`)) return;
@@ -375,7 +381,7 @@ $app.addEventListener('change', e => {
   const s = SETTINGS[k], x = e.target, v = goodSetting(k, s.t === 'on' ? x.checked : s.t === 'num' || s.t === 'slide' ? (x.value.trim() === '' ? NaN : +x.value) : x.value.trim());
   x.setAttribute('aria-invalid', v === undefined);
   if (v === undefined) return toast(s.t === 'steps' ? 'Write waits like 1m 10m or 1d.' : s.t === 'weights' ? 'These are not FSRS parameters. Paste all 21 numbers, or leave it empty.' : `Please write a whole number from ${s.min} to ${s.max}.`);
-  set[k] = v; applySettings(); if (k === 'buddy' || k === 'confetti') { const y = scrollY; render(); scrollTo(0, y); }
+  set[k] = v; applySettings(); if (['reviews', 'spacing', 'hard'].includes(s.p)) studySettings(); if (k === 'buddy' || k === 'confetti') { const y = scrollY; render(); scrollTo(0, y); }
 });
 
 // swipes: only sideways, and not on a table that scrolls sideways itself
@@ -388,7 +394,3 @@ $app.addEventListener('touchend', e => {
   const pick = dx > 0 ? '.bar [data-n="3"], .bar [data-do=next]' : '.bar [data-n="1"], .bar [data-do=unknown]'; $app.querySelector(pick)?.click();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) studyExtras(document.body.classList.contains('study')); });
-
-openDb().then(() => render(), e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
-if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});

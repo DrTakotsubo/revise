@@ -272,3 +272,5 @@ body:has(#wall img) main>.soft,body:has(#wall img) .hi p{color:var(--ink)}html[d
 .heat .f1,.heat .f2,.heat .f3,.heat .f4{background:none;box-shadow:inset 0 0 0 2px color-mix(in oklab,var(--go) var(--f,35%),var(--card))}.heat .f2{--f:55%}.heat .f3{--f:75%}.heat .f4{--f:100%}.heat .now{outline:2px solid var(--ink);outline-offset:1px}.heat .picked{outline:2px solid var(--mark);outline-offset:1px}
 .heat-sum{display:grid;grid-template-columns:1fr 1fr;gap:.5rem 1rem;font-size:.9rem;color:var(--soft)}.heat-sum b{color:var(--ink);font-size:1.15rem}@media(min-width:900px){.heat-sum{grid-template-columns:repeat(4,1fr)}}
 html[data-theme=web] :is(.heat,.edit){border:2.5px solid var(--edge);border-radius:var(--r)}
+
+.sync-line{display:block;color:var(--soft);font-size:.85rem}.step .sync-line{font-size:1rem}
