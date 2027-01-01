@@ -54,14 +54,16 @@ function musicOn() {
   if (radio) { const a = music.el, tune_ = () => { if (Number.isFinite(a.duration) && a.duration > 0) a.currentTime = Date.now() / 1000 % a.duration; }; a.readyState ? tune_() : a.addEventListener('loadedmetadata', tune_, { once: true }); }
 }
 const radioName = k => k ? meta.get(k).name.replace(/\.\w+$/, '') : 'Radio off';
-// ---------- Street Missions ----------
+// ---------- themes with effects: Street Missions and Beyond the Wall ----------
 const cash = () => 10 * (log.filter(x => x[2] > 1).length + [...states.values()].filter(s => s.done && !inReviews(s)).length), wanted = () => Math.min(5, answersOn(dayOf(Date.now())).slice(0, 10).filter(x => x[2] === 1).length);
+const counter = () => { const n = cash() / 10; return theme === 'titan' ? `<p class="cash num">${plural(n, 'titan')} defeated</p>` : `<p class="cash num" aria-label="Cash: ${n * 10} dollars">$${String(n * 10).padStart(8, '0')}</p>`; };
+const walls = n => { const up_ = n < 2 ? 3 : n < 4 ? 2 : n < 5 ? 1 : 0; return `<span class="walls" role="img" aria-label="Walls standing: ${up_} of 3">${[0, 1, 2].map(i => `<i class="${i < 3 - up_ ? 'down' : ''}"></i>`).join('')}</span>`; };       // the outer wall falls first
 function hud() {       // above the card: wanted stars and the radio
-  const n = wanted(), stars = city('gStars') ? `<span class="wanted" role="img" aria-label="Wanted level ${n} of 5">${'★'.repeat(5).split('').map((x, i) => `<i class="${i < n ? 'on' : ''}">${x}</i>`).join('')}</span>` : '', radio = set.sound && set.radio && stations().length ? `<button class="station" data-do="station" aria-label="Radio: ${esc(radioName(onAir()))}. Next station">♪ ${esc(radioName(onAir()))}</button>` : '';
+  const n = wanted(), stars = theme === 'titan' ? fx('Stars') ? walls(n) : '' : fx('Stars') ? `<span class="wanted" role="img" aria-label="Wanted level ${n} of 5">${'★'.repeat(5).split('').map((x, i) => `<i class="${i < n ? 'on' : ''}">${x}</i>`).join('')}</span>` : '', radio = set.sound && set.radio && stations().length ? `<button class="station" data-do="station" aria-label="Radio: ${esc(radioName(onAir()))}. Next station">♪ ${esc(radioName(onAir()))}</button>` : '';
   return stars || radio ? `<div class="hud">${radio}${stars}</div>` : '';
 }
 function flash(text, cls, ms) { if (!moving()) return; document.querySelector('.flash')?.remove(); const d = document.createElement('div'); d.className = 'flash ' + cls; d.setAttribute('aria-hidden', 'true'); d.innerHTML = `<b>${text}</b>`; document.body.append(d); setTimeout(() => d.remove(), ms); }
-function effect_(knew) { if (knew ? city('gPlus') : city('gWasted')) flash(knew ? '+$10' : 'Wasted', knew ? 'plus' : 'wasted', knew ? 900 : 850); }
+function effect_(knew) { const x = fx(knew ? 'Plus' : 'Wasted'); if (x) flash(knew ? x.plus : x.wasted, knew ? 'plus' : 'wasted', knew ? 900 : 850); }
 function musicOff() { music?.stop(); music = null; }
 // Music for opening the app. A browser allows sound only after the first touch; the Android app plays at once.
 async function opened_() {
@@ -72,7 +74,7 @@ async function opened_() {
 function tuneOff() { tune?.stop(); tune = null; }
 function soundPage(study) {       // after every drawn page
   if (study) tuneOff();
-  const end = study && !!$app.querySelector('.closed.end'); if (study && !studying && !end) { cue('start'); if (city('gQuote')) flash('Ah shit, here we go again.', 'quote', 2200); } if (end && !atEnd) { const wait = effect ? 350 : 0; setTimeout(() => cue('finish'), wait); }
+  const end = study && !!$app.querySelector('.closed.end'); if (study && !studying && !end) { cue('start'); if (fx('Quote')) flash(fx('Quote').quote, 'quote', 2200); } if (end && !atEnd) { const wait = effect ? 350 : 0; setTimeout(() => cue('finish'), wait); }
   study && !end ? musicOn() : musicOff(); studying = study; atEnd = end;
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { leftAt = Date.now(); music?.pause(); effect?.stop(); tuneOff(); } else if (leftAt && Date.now() - leftAt > 600000 && !studying) opened_(); else if (music) { audio(); music.go(); } });

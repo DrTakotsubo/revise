@@ -65,7 +65,7 @@ Not included: opening Anki's own `.apkg` files.
 
 ## Themes
 
-Tap **Theme** on the Today page: **Earth** (six earthy palettes), **Meadow** (hand-drawn hills and paper), **Web City** (comic book red and blue), **Arc Armour** (red and gold metal with a glowing core), **Pocket Quest** (tall grass and a small companion) or **Street Missions** (sunset, palms, wanted stars and a mission-passed screen; each effect can be switched off). Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
+Tap **Theme** on the Today page: **Earth** (six earthy palettes), **Web City** (comic book red and blue), **Arc Armour** (red and gold metal with a glowing core), **Pocket Quest** (tall grass and a small companion), **Street Missions** (sunset, palms, wanted stars and a mission-passed screen) or **Beyond the Wall** (giants in the steam, blades and a last wall). Each effect of the last two can be switched off. Each has a light and a dark version. All drawings were made for this app. Every part of a theme can take a picture of your own: page and card backgrounds, buttons, the Today box, each subject, the icons and the character. Open **Settings > Look > Choose your own pictures**. They stay on your device.
 
 ## Keep your progress safe
 

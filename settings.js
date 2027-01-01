@@ -4,7 +4,7 @@ const native = window.ReviseApp;       // inside the Android app: what the phone
 const PANELS = {
   look: ['Look', 'Themes, your own pictures for every part, text size, light or dark'], reviews: ['Daily reviews', 'How many cards a day and in which order'],
   spacing: ['Spacing', 'When cards come back: FSRS, steps, longest wait'], hard: ['Difficult cards', 'What happens to cards you keep forgetting'],
-  solving: ['While solving', 'Buttons, timer, swipes, screen'], sound: ['Sounds and music', 'Built-in sounds or your own files for each moment'], city: ['Street Missions', 'Turn each effect of this theme on or off'], data: ['Cards and backup', 'Load, add, back up, delete'],
+  solving: ['While solving', 'Buttons, timer, swipes, screen'], sound: ['Sounds and music', 'Built-in sounds or your own files for each moment'], city: ['Street Missions', 'Turn each effect of this theme on or off'], titan: ['Beyond the Wall', 'Turn each effect of this theme on or off'], data: ['Cards and backup', 'Load, add, back up, delete'],
 };
 const SETTINGS = {
   palette: { p: 'theme', t: 'pick', d: 'clay', o: { clay: 'Clay and olive', forest: 'Forest floor', desert: 'Desert dusk', coffee: 'Coffee', stone: 'River stone', harvest: 'Harvest' }, n: 'Colours of Earth' },       // chosen under the theme, not in a panel
@@ -55,6 +55,17 @@ const SETTINGS = {
   gMenu: { p: 'city', t: 'on', d: true, n: 'Menus like a pause screen' },
   gQuote: { p: 'city', t: 'on', d: true, n: '“Ah shit, here we go again” when I start' },
   gWords: { p: 'city', t: 'on', d: true, n: 'Missions and jobs instead of chapters and reviews' },
+  tPassed: { p: 'titan', t: 'on', d: true, n: '“Titan defeated!” at the end' },
+  tWasted: { p: 'titan', t: 'on', d: true, n: '“Wall breached” when I did not know a card', h: 'Shown for under a second. It never holds up the next card.' },
+  tPlus: { p: 'titan', t: 'on', d: true, n: '“+1 titan” when I knew a card' },
+  tCash: { p: 'titan', t: 'on', d: true, n: 'Titans defeated, on Today', h: 'One for every answer you knew and every question you solved.' },
+  tStars: { p: 'titan', t: 'on', d: true, n: 'Walls standing while studying', h: 'You have three. They fall when you press Again often in your last 10 answers today.' },
+  tBars: { p: 'titan', t: 'on', d: true, n: 'Gas tanks and steel as bars' },
+  tScene: { p: 'titan', t: 'on', d: true, n: 'The wall, the giant and the scouts' },
+  tBuddy: { p: 'titan', t: 'on', d: true, n: 'Green cloak and blades' },
+  tMenu: { p: 'titan', t: 'on', d: true, n: 'Menus in leather and dark green' },
+  tQuote: { p: 'titan', t: 'on', d: true, n: '“If you don’t fight, you can’t win!” when I start' },
+  tWords: { p: 'titan', t: 'on', d: true, n: 'Expeditions and titans instead of chapters and reviews' },
   backupDays: { p: 'data', t: 'num', d: 7, min: 0, max: 365, u: 'days', n: 'Remind me to back up after', h: '0 turns this off.' },
 };
 function goodSetting(k, v) {       // the value if it is allowed, else undefined
@@ -74,7 +85,7 @@ const isDark = () => set.mode === 'dark' || set.mode === 'auto' && matchMedia('(
 function applySettings() {
   try { localStorage.settings = JSON.stringify(set); } catch { }
   configure({ retention: set.retention / 100, steps: parseSteps(set.steps), resteps: parseSteps(set.resteps), maxIvl: set.maxIvl, dayStart: set.dayStart, weights: set.weights ? parseWeights(set.weights) : null });
-  const h = document.documentElement; h.style.fontSize = set.size + '%'; h.dataset.mode = isDark() ? 'dark' : 'light'; h.dataset.font = set.font; h.dataset.face = set.face; h.toggleAttribute('data-bars', set.gBars); h.toggleAttribute('data-menu', set.gMenu); h.dataset.palette = set.palette;
+  const h = document.documentElement; h.style.fontSize = set.size + '%'; h.dataset.mode = isDark() ? 'dark' : 'light'; h.dataset.font = set.font; h.dataset.face = set.face; for (const k of ['Bars', 'Menu']) h.toggleAttribute('data-' + k.toLowerCase(), !!fx(k)); h.dataset.palette = set.palette;
   for (const k of ['center', 'buddy', 'motion']) h.toggleAttribute('data-' + k, set[k]);
   document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = getComputedStyle(h).getPropertyValue('--bg').trim(); });
   native?.colors(getComputedStyle(h).getPropertyValue('--bg').trim(), isDark());

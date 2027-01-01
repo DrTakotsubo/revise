@@ -1,9 +1,11 @@
 'use strict';
 // ---------- themes ----------
-const THEMES = { scrub: ['Earth', 'Clay, sand and olive'], meadow: ['Meadow', 'Hand-drawn hills, big skies and paper'], web: ['Web City', 'Comic book red and blue, night rooftops'],
+const THEMES = { scrub: ['Earth', 'Clay, sand and olive'], web: ['Web City', 'Comic book red and blue, night rooftops'],
   arc: ['Arc Armour', 'Red and gold metal, a glowing core, blue displays'], quest: ['Pocket Quest', 'Tall grass, badges and a small companion'],
-  city: ['Street Missions', 'Sunset palms, wanted stars, Mission passed!'] };
-const city = k => theme === 'city' && set[k], say = (normal, game) => city('gWords') ? game : normal;       // effects and wording of Street Missions, each with its own setting
+  city: ['Street Missions', 'Sunset palms, wanted stars, Mission passed!'], titan: ['Beyond the Wall', 'Giants in the steam, blades and a last wall'] };
+// Themes with effects and wording of their own; each effect has a setting: the letter here and its name, such as gQuote or tQuote.
+const FX = { city: { id: 'g', passed: ['Mission passed!', 'Respect +'], wasted: 'Wasted', plus: '+$10', quote: 'Ah shit, here we go again.' }, titan: { id: 't', passed: ['Titan defeated!', 'Dedicate your heart!'], wasted: 'Wall breached', plus: '+1 titan', quote: 'If you don’t fight, you can’t win!' } };
+const fx = (k, t = theme) => FX[t] && set[FX[t].id + k] ? FX[t] : null, say = (normal, city, titan) => fx('Words') ? theme === 'city' ? city : titan : normal;
 let theme = 'scrub';
 try { if (Object.hasOwn(THEMES, localStorage.theme)) theme = localStorage.theme; } catch { }
 function useTheme(t) { theme = t; document.documentElement.dataset.theme = t; try { localStorage.theme = t; } catch { } applySettings(); applyArt(); }
@@ -242,13 +244,14 @@ const doneToday = () => { const t = dayOf(Date.now()); return [...states.values(
 function buddy(mood = 'hello', t = theme) {
   if (!set.buddy) return '';
   const own = slotImg('buddy-' + mood, 'buddy', t) || ownArt('buddy', t, 'buddy'); if (own) return own;
-  const extra = { scrub: '', meadow: '<path d="M66 13C64 3 72-5 84-6c0 11-7 19-18 19zM66 13L78 0" class="leaf"/>', web: '<path d="M62 14V-60" class="thread"/><path d="M29 47q16-9 33 0 17-10 35-3-1 14-16 15-11 0-18-7-6 9-18 10-14 0-16-15z" class="mask"/>',
+  const extra = { scrub: '', web: '<path d="M62 14V-60" class="thread"/><path d="M29 47q16-9 33 0 17-10 35-3-1 14-16 15-11 0-18-7-6 9-18 10-14 0-16-15z" class="mask"/>',
     arc: '<path d="M28 44q34-9 68-5l1 22-11 9H42l-12-7z" class="visor"/><path d="M62 15v9M52 16l10-5 10 4" class="crest"/><circle cx="63" cy="83" r="9" class="ring"/><circle cx="63" cy="83" r="4.500" class="core"/>',
     quest: '<path d="M33 19C24 6 24-6 30-15c9 5 15 15 17 29zM80 12c1-13 6-22 15-28 5 9 5 21-1 32z" class="ear"/><path d="M34 11c-3-6-3-11-1-16 4 3 6 8 7 14zM87 7c1-6 3-11 6-14 1 5 0 10-3 15z" class="inner"/><path d="M101 76c10 2 17-4 14-13 7 2 9 16 1 22-5 4-11 4-16 1z" class="ear"/>',
+    titan: fx('Buddy', 'titan') ? '<path d="M112 30L97 92M8 34l18 58" class="blade"/><path d="M21 40C14 4 44-12 63-12s50 14 42 52c-6-16-20-28-42-28S28 24 21 40z" class="hood"/><path d="M27 74q-16 14-15 34h32l10-26zM97 70q18 14 16 36H80L70 80z" class="hood"/><path d="M29 72q32 16 66-3" class="strap"/><path d="M57 75l6-4 6 4v6q-1 5-6 7-5-2-6-7z" class="badge2"/>' : '',
     city: set.gBuddy ? '<path d="M26 22C26 2 92-4 96 17l1 7-71 6z" class="cap"/><path d="M90 15q22-2 26 7-12 4-25 2z" class="cap"/><path d="M35 46h24q0 15-12 15T35 46zM64 45h24q0 15-12 15T64 45zM59 49h5" class="glasses"/><path d="M33 76q29 20 58-3" class="chain"/><circle cx="63" cy="90" r="7" class="coin"/><path d="M63 86l1.3 2.7 3 .3-2.2 2 .6 3-2.7-1.5-2.7 1.5.6-3-2.2-2 3-.3z" class="star"/>' : '' }[t];
   const eyes = { hello: '<g class="blink"><circle cx="47" cy="52" r="4.5"/><circle cx="75" cy="50" r="4.5"/></g>', happy: '<path d="M41 54q6-9 12 0M69 52q6-9 12 0" class="l"/>', sleepy: '<path d="M41 52q6 6 12 0M69 50q6 6 12 0" class="l"/>' }[mood];
   const mouth = { hello: '<path d="M54 64q8 8 16-1" class="l"/>', happy: '<path d="M52 62q10 17 20-1z"/>', sleepy: '<ellipse cx="63" cy="67" rx="3.5" ry="4"/>' }[mood];
-  return `<svg class="buddy ${mood} b-${t}${t === 'city' && set.gBuddy ? ' cool' : ''}" viewBox="0 0 120 112" aria-hidden="true"><ellipse cx="62" cy="106" rx="34" ry="4" class="shade"/>
+  return `<svg class="buddy ${mood} b-${t}${fx('Buddy', t) ? ' cool' : ''}" viewBox="0 0 120 112" aria-hidden="true"><ellipse cx="62" cy="106" rx="34" ry="4" class="shade"/>
     <path d="M48 92v10M76 90v11" class="limb"/><path d="${mood === 'happy' ? 'M24 56L10 38M100 52L114 34' : mood === 'sleepy' ? 'M24 62L14 76M100 58L110 72' : 'M24 62L14 76M100 52L113 36'}" class="limb"/>
     <rect x="30" y="12" width="70" height="80" rx="14" transform="rotate(7 65 52)" class="behind"/><rect x="25" y="14" width="74" height="80" rx="14" transform="rotate(-4 62 54)" class="paper"/>
     <rect x="36" y="25" width="46" height="10" rx="4" transform="rotate(-4 62 54)" class="stripe"/>${extra}<g class="face">${eyes}${mouth}</g><circle cx="38" cy="63" r="5" class="blush"/><circle cx="85" cy="60" r="5" class="blush"/>
@@ -283,12 +286,13 @@ const chip = (s, text) => `<p class="chip" ${hue(s)}>${text}</p>`;
 const range = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
 const cloud = (x, y, k) => `<g transform="translate(${x} ${y}) scale(${k})"><path d="M-46 12a15 15 0 0 1 8-28 22 22 0 0 1 40-9 18 18 0 0 1 30 12 13 13 0 0 1 10 25z"/></g>`;
 const SCENES = {
-  meadow: () => `<rect width="400" height="260" class="s1"/><circle cx="330" cy="48" r="20" class="sun"/><g class="cloud">${cloud(90, 78, 1.25)}${cloud(300, 112, 1.5)}${cloud(205, 46, .6)}</g>
-    <path d="M0 176q60-48 130-24t120-16 150 18v106H0z" class="h1"/><path d="M0 206q90-46 190-14t210-22v90H0z" class="h2"/>
-    <g class="tree">${[[38, 178, 1], [60, 184, .7], [352, 172, 1.2], [322, 182, .75], [378, 180, .8]].map(([x, y, k]) => `<g transform="translate(${x} ${y}) scale(${k})"><path d="M-2 0h4v16h-4z" class="trunk"/><path d="M0-34c12 0 19 9 17 18 6 8-2 20-17 20s-23-12-17-20c-2-9 5-18 17-18z"/></g>`).join('')}</g>
-    <g transform="translate(232 178)"><path d="M0 0h30v17H0z" class="wall"/><path d="M-5 1L15-15 35 1z" class="roof"/><path d="M12 6h6v11h-6zM22-16h4v10h-4z" class="door"/></g>
-    <path d="M0 236q110-30 220-10t180-12v46H0z" class="h3"/><path d="M247 196q-6 20-40 30t-52 34h44q8-20 32-30t22-34z" class="road"/>
-    <g class="flowers">${range(16, i => `<circle cx="${(i * 53 + 14) % 400}" cy="${238 + (i * 7) % 18}" r="${2 + i % 2}"/>`)}</g><g class="flies">${range(9, i => `<circle cx="${(i * 97 + 30) % 400}" cy="${120 + (i * 31) % 100}" r="2"/>`)}</g>`,
+titan: () => `<rect width="400" height="260" class="s1"/><path d="M0 70h400v190H0z" class="s2"/><circle cx="362" cy="52" r="24" class="sun"/><path d="M0 128l52-34 40 24 46-40 50 44 60-30 44 26 50-36 58 42v60H0z" class="h1"/>
+    <g class="giant"><path d="M226 150q-34-4-44 14h176q-10-20-46-14l-10-22q20-16 17-46-3-36-49-36t-50 36q-2 30 18 46z"/><path d="M248 84q9-7 18 0-9 7-18 0zM280 84q9-7 18 0-9 7-18 0z" class="eye"/><path d="M252 110q21 9 44 0l-4 12q-18 6-36 0z" class="teeth"/><path d="M262 113v11M270 114v11M278 114v11M286 113v10" class="gap"/></g>
+    <g class="steam">${cloud(186, 96, 1)}${cloud(352, 84, 1.1)}${cloud(262, 34, .8)}</g>
+    <path d="M0 150h14v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h16v8h16v-8h18v118H0z" class="stone"/><path d="M0 164h400M0 180h400M0 196h400${range(13, i => `M${i * 32 + 12} 150v14M${i * 32 + 28} 164v16M${i * 32 + 12} 180v16`)}" class="seam"/>
+    <g class="giant hand">${[[214, 20], [228, 25], [242, 24], [256, 18]].map(([x, h]) => `<rect x="${x}" y="138" width="12" height="${h}" rx="6"/>`).join('')}</g>
+    <path d="M0 260v-38l24-20 24 20 20-14 26 22 22-24 28 24 24-18 26 20 24-26 28 26 22-16 26 18 26-24 28 24 22-16 30 20v22z" class="roofs"/><g class="lit">${range(11, i => `<path d="M${i * 36 + 20} ${236 + (i * 5) % 9}h5v7h-5z"/>`)}</g>
+    <g class="scout"><path d="M128 118L236 62M84 150L30 142" class="rope"/>${[[128, 118, 1.1], [84, 150, .8]].map(([x, y, k]) => `<g transform="translate(${x} ${y}) scale(${k})"><circle cx="3" cy="-7" r="3.600"/><path d="M5-4L-4 7l-9 3-6-5 9-2 6-7zM-4 6l-7 9 2 1 9-8zM3-2l10 4-1 2-10-3z"/><path d="M12 3l13-7M1 1l12-10" class="steel"/></g>`).join('')}</g>`,
   city: () => `<rect width="400" height="260" class="s1"/><path d="M0 62h400v198H0z" class="s2"/><path d="M0 112h400v148H0z" class="s3"/><circle cx="262" cy="140" r="52" class="sun"/><g class="cut">${range(5, i => `<path d="M200 ${122 + i * 12}h124v${2 + i}H200z"/>`)}</g>
     <path d="M0 190v-34h22v-22h26v30h20v-52h10v-12h8v12h12v46h28v-22h34v40h30v-58h26v44h24v-30h32v36h22v-62h8v-10h6v10h8v58h30v-26h34v76z" class="h1"/><g class="lit">${range(30, i => `<path d="M${[28, 38, 76, 86, 136, 148, 198, 210, 246, 258, 306, 364, 378][i % 13]} ${140 + (i * 17) % 42}h4v5h-4z"/>`)}</g>
     <path d="M0 190h400v70H0z" class="road"/><path d="M0 194h400" class="kerb"/><g class="lane">${range(7, i => `<path d="M${i * 64 - 10} 236h34l-4 5h-34z"/>`)}</g>
@@ -310,8 +314,8 @@ const SCENES = {
     <g class="lit">${range(26, i => `<path d="M${[10, 24, 56, 70, 122, 136, 148, 204, 218, 282, 296, 352, 372][i % 13]} ${(i < 13 ? 206 : 222) + (i * 5) % 9}h6v8h-6z"/>`)}</g>
     <g class="webline">${[0, 18, 36, 54, 72, 90].map(a => `<path d="M400 0L${400 - 190 * Math.cos(a * Math.PI / 180)} ${190 * Math.sin(a * Math.PI / 180)}"/>`).join('')}${[40, 75, 112, 150].map(d => `<path d="M${range(6, i => { const p = (a, q) => `${(400 - q * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(q * Math.sin(a * Math.PI / 180)).toFixed(1)}`; return i ? `Q${p(i * 18 - 9, d * .86)} ${p(i * 18, d)}` : p(0, d); })}"/>`).join('')}</g>`,
 };
-const scene = (t = theme, cls = '', seed = dayOf(Date.now())) => slotImg('today', 'scene', t) || ownArt('scene', t, 'scene', seed) || (SCENES[t] && (t !== 'city' || set.gScene) ? `<svg class="scene sc-${t} ${cls}" viewBox="0 0 400 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${SCENES[t]()}</svg>` : '');
-const drawn = () => SCENES[theme] && (theme !== 'city' || set.gScene) ? `<svg class="scene sc-${theme}" viewBox="0 0 400 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${SCENES[theme]()}</svg>` : '';
+const scene = (t = theme, cls = '', seed = dayOf(Date.now())) => slotImg('today', 'scene', t) || ownArt('scene', t, 'scene', seed) || (SCENES[t] && (!FX[t] || fx('Scene', t)) ? `<svg class="scene sc-${t} ${cls}" viewBox="0 0 400 260" preserveAspectRatio="xMidY${t === 'titan' ? 'Mid' : 'Max'} slice" aria-hidden="true">${SCENES[t]()}</svg>` : '');
+const drawn = () => SCENES[theme] && (!FX[theme] || fx('Scene')) ? `<svg class="scene sc-${theme}" viewBox="0 0 400 260" preserveAspectRatio="xMidY${theme === 'titan' ? 'Mid' : 'Max'} slice" aria-hidden="true">${SCENES[theme]()}</svg>` : '';
 const banner = s => { const x = slotImg('subject:' + s, 'scene') || ownArt('scene', theme, 'scene', s ? place(s) : 0) || drawn(); return x ? `<div class="banner">${x}</div>` : ''; };
 
 const confetti = () => !set.confetti ? '' : `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i * 13) % 10};--c:${i % 4}"></i>`).join('')}</div>`;
@@ -378,11 +382,11 @@ function home() {
   const parts = [[q.repeat, 'to repeat'], [q.left, 'new'], [learning, 'being learnt']].filter(x => x[0]).map(x => x.join(' ')).join(', ');
   const hour = new Date().getHours(), did = doneToday(), hello = hour >= 4 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
   const extra = [...packs.values()].flatMap(p => { const k = key(p.subject), i = (p.pics || []).findIndex(c => solved(c.q) < c.q.length); return [i >= 0 && ['Picture quiz', p.subject, `#/p/${k}/${i}`], solved(p.looks) < p.looks.length && ['Lookalikes', p.subject, `#/l/${k}`]].filter(Boolean); });
-  return `<div class="hi"><div><h1>${hello}${set.name ? `, ${esc(set.name)}` : ''}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p>${city('gCash') ? `<p class="cash num" aria-label="Cash: ${cash()} dollars">$${String(cash()).padStart(8, '0')}</p>` : ''}<a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a>${syncButton()}${syncLine()}${ankiLine()}</div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
-    <section class="today ${n ? '' : 'none'} ${n && (artKeys('scene').length || art.has(slotKey('today'))) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? say('card', 'job') : say('cards', 'jobs')} ${say('to review', 'to do')}</div><p>${parts}</p><a class="btn" href="#/r">${say('Start reviews', 'Start the jobs')} <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
+  return `<div class="hi"><div><h1>${hello}${set.name ? `, ${esc(set.name)}` : ''}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p>${fx('Cash') ? counter() : ''}<a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a>${syncButton()}${syncLine()}${ankiLine()}</div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
+    <section class="today ${n ? '' : 'none'} ${n && (artKeys('scene').length || art.has(slotKey('today'))) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? say('card', 'job', 'titan') : say('cards', 'jobs', 'titans')} ${say('to review', 'to do', 'to face')}</div><p>${parts}</p><a class="btn" href="#/r">${say('Start reviews', 'Start the jobs', 'Move out')} <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
     ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${set.newDay} new a day.</p>` : ''}
     <div class="pair"><a class="btn" href="#/custom">Custom study</a><a class="btn" href="#/new">Add a card</a></div>
-    ${r ? `<h2>${say('Continue solving', 'Your mission')}</h2><div class="list film">${row(`#/q/${key(r[0].subject)}/${r[1]}`, r[0].chapters[r[1]].name, solved(r[0].chapters[r[1]].q), r[0].chapters[r[1]].q.length, esc(r[0].subject), r[0].subject)}</div>` : ''}
+    ${r ? `<h2>${say('Continue solving', 'Your mission', 'Your expedition')}</h2><div class="list film">${row(`#/q/${key(r[0].subject)}/${r[1]}`, r[0].chapters[r[1]].name, solved(r[0].chapters[r[1]].q), r[0].chapters[r[1]].q.length, esc(r[0].subject), r[0].subject)}</div>` : ''}
     ${set.heat ? `<h2>My days</h2>${heatmap()}` : ''}
     ${states.size < 20 ? `<h2>New here?</h2>${helpLink()}` : ''}
     ${extra.length ? `<h2>For a change</h2><div class="tiles">${extra.slice(0, 4).map(([t, s, h]) => `<a class="tile" ${hue(s)} href="${h}">${badge(s)}<span><b>${t}</b><small>${esc(s)}</small></span></a>`).join('')}</div>` : ''}
@@ -405,7 +409,7 @@ const subjects = () => (covers() ? '' : banner()) + title('Subjects') + `${topic
 function subject(p) {
   const k = key(p.subject);
   const only = due(Date.now(), p.subject).n;
-  return up('#/subjects', 'Subjects') + banner(p.subject) + `<div class="named">${badge(p.subject)}<h1>${esc(p.subject)}</h1></div>` + (only ? `<a class="btn wide" href="#/r/${k}">${say('Review only this subject', 'Jobs in this subject')}: ${plural(only, 'card')}</a>` : '') + `<div class="topic-find">${topicField}<button data-do="browse" aria-pressed="false">Browse topics</button></div><div id="topics"></div><div id="all-subjects"><h2>${say('Chapters', 'Missions')}</h2><div class="list">${p.chapters.map((c, i) => row(`#/c/${k}/${i}`, c.name, solved(c.q), c.q.length, `${[...byTopic(c).keys()].map(esc).join(', ')} ${missedTag(missedIn(c.q))}`)).join('')}</div>
+  return up('#/subjects', 'Subjects') + banner(p.subject) + `<div class="named">${badge(p.subject)}<h1>${esc(p.subject)}</h1></div>` + (only ? `<a class="btn wide" href="#/r/${k}">${say('Review only this subject', 'Jobs in this subject', 'Titans in this subject')}: ${plural(only, 'card')}</a>` : '') + `<div class="topic-find">${topicField}<button data-do="browse" aria-pressed="false">Browse topics</button></div><div id="topics"></div><div id="all-subjects"><h2>${say('Chapters', 'Missions', 'Expeditions')}</h2><div class="list">${p.chapters.map((c, i) => row(`#/c/${k}/${i}`, c.name, solved(c.q), c.q.length, `${[...byTopic(c).keys()].map(esc).join(', ')} ${missedTag(missedIn(c.q))}`)).join('')}</div>
     ${p.pics?.length ? `<h2>Picture quiz</h2><div class="list">${p.pics.map((c, i) => row(`#/p/${k}/${i}`, c.name, solved(c.q), c.q.length)).join('')}</div>` : ''}
     ${p.looks.length ? `<h2>Lookalikes</h2><div class="list">${row(`#/l/${k}`, 'Easy to mix up', solved(p.looks), p.looks.length, 'Compare conditions side by side')}</div>` : ''}
     <h2>Start again</h2><a class="btn wide" href="#/reset/${k}">Reset this subject or parts of it</a></div>`;
@@ -414,13 +418,13 @@ function subject(p) {
 function chapter(p, i) {
   const c = p.chapters[i], k = key(p.subject), done = solved(c.q);
   return up('#/s/' + k, p.subject) + title(esc(c.name), `${done} of ${c.q.length} questions solved`) +
-    (done < c.q.length ? `<a class="btn go wide" href="#/q/${k}/${i}">${done ? 'Continue' : say('Start solving', 'Start the mission')}</a>` : `<button class="wide" data-do="again">${say('Solve this chapter again', 'Replay this mission')}</button>`) + `<div class="pair"><a class="btn" href="#/reset/${k}/${i}">Reset progress</a><a class="btn" href="#/del/${k}">Delete cards</a></div>${done ? '<p class="soft">Solved by mistake? Tap its ✓ to take it back.</p>' : ''}` +
+    (done < c.q.length ? `<a class="btn go wide" href="#/q/${k}/${i}">${done ? 'Continue' : say('Start solving', 'Start the mission', 'Start the expedition')}</a>` : `<button class="wide" data-do="again">${say('Solve this chapter again', 'Replay this mission', 'Repeat this expedition')}</button>`) + `<div class="pair"><a class="btn" href="#/reset/${k}/${i}">Reset progress</a><a class="btn" href="#/del/${k}">Delete cards</a></div>${done ? '<p class="soft">Solved by mistake? Tap its ✓ to take it back.</p>' : ''}` +
     [...byTopic(c)].map(([t, qs], j) => `<h2 id="t-${j}">${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<div class="row q">${on ? `<button class="tick on" data-do="unsolve" data-g="${q[0]}" aria-label="Solved. Mark as not solved">✓</button>` : '<span class="tick" role="img" aria-label="not solved"></span>'}<a href="#/q/${k}/${i}/${q[0]}">${q[1]}</a></div>`; }).join('')}</div>`).join('');
 }
 
 const looks = () => `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}" data-palette="${set.palette}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
   ${theme === 'scrub' ? `<h2>Colours of Earth</h2><div class="palettes" role="radiogroup" aria-label="Colours">${Object.entries(SETTINGS.palette.o).map(([k, n]) => `<button role="radio" aria-checked="${k === set.palette}" data-do="palette" data-k="${k}" data-theme="scrub" data-palette="${k}"><span class="dabs" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${n}</button>`).join('')}</div>` : ''}
-  ${theme === 'city' ? '<a class="btn wide" href="#/set/city">Turn effects on or off</a>' : ''}<a class="btn wide go" href="#/pics">Choose your own pictures for ${THEMES[theme][0]}</a>`;
+  ${FX[theme] ? `<a class="btn wide" href="#/set/${theme}">Turn effects on or off</a>` : ''}<a class="btn wide go" href="#/pics">Choose your own pictures for ${THEMES[theme][0]}</a>`;
 
 // ---------- search ----------
 const plainText = s => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();       // so mgso4 finds MgSO₄
@@ -460,7 +464,7 @@ function progressPage() {
 // ---------- solving ----------
 const top_ = (back, a, n, label) => `<header><a class="btn plain" href="${back}" data-back>‹ Close</a>${meter(a, n)}<span>${set.timer && cur ? '<span class="soft num" id="timer">0:00</span>' : ''}${past.length ? '<button class="plain" data-do="undo">Undo</button>' : ''}<span class="soft num">${label}</span>${cur && label ? `<button class="plain dots" data-do="menu" data-g="${cur}" aria-label="Card options">⋯</button>` : ''}</span></header>${cur && label ? hud() : ''}`;
 const reveal = bar('<button class="go" data-do="show"><span>Show answer</span><kbd>Space</kbd></button>');
-const finishedPage = (back, h, text, extra = '') => top_(back, 1, 1, '') + slotImg('finish', 'backdrop') + confetti() + `<div class="closed end">${buddy('happy')}${city('gPassed') ? `<h1 class="passed">Mission passed!</h1><p class="respect">Respect +</p><p><b>${h}</b></p>` : title(h)}<p>${text}</p>${extra}${meta.get('widget') ? widgetLink('Update the iPhone widget') : ''}<a class="btn wide" href="${back}">Close</a></div>`;
+const finishedPage = (back, h, text, extra = '') => top_(back, 1, 1, '') + slotImg('finish', 'backdrop') + confetti() + `<div class="closed end">${buddy('happy')}${fx('Passed') ? `<h1 class="passed">${fx('Passed').passed[0]}</h1><p class="respect">${fx('Passed').passed[1]}</p><p><b>${h}</b></p>` : title(h)}<p>${text}</p>${extra}${meta.get('widget') ? widgetLink('Update the iPhone widget') : ''}<a class="btn wide" href="${back}">Close</a></div>`;
 const factNote = s => !inReviews(s) ? '' : s.first === undefined ? 'Added to daily reviews' : 'Already in your reviews';
 const factRow = g => { const s = states.get(g), f = cards.get(g); return `<button class="fact" data-do="miss" data-g="${g}" aria-pressed="${inReviews(s)}" ${s && s.first !== undefined ? 'disabled' : ''}><span class="f">${f[0]}</span><span class="a">${f[1].split('<br><small>')[0]}</span><small>${factNote(s)}</small></button>`; };
 const flagged = () => { const f = states.get(cur)?.flag; return f ? `<span class="flag f${f}" role="img" aria-label="${FLAGS[f]} flag"></span>` : ''; };
@@ -469,7 +473,7 @@ const opened = (s, where, front, back) => `<div class="sheet">${chip(s, where + 
 
 function question(p, i, guid) {
   const c = p.chapters[i], back = `#/c/${key(p.subject)}/${i}`, q = guid ? c.q.find(x => x[0] === guid) : c.q.find(x => !isSolved(states.get(x[0])));
-  if (!q) { cur = null; return finishedPage(back, say('Chapter finished', 'Mission finished'), `You solved all ${c.q.length} questions of ${esc(c.name)}, and marked ${plural(missedIn(c.q), 'fact')} as missed.`, due().left ? '<a class="btn wide go" href="#/r">Start reviews</a>' : ''); }
+  if (!q) { cur = null; return finishedPage(back, say('Chapter finished', 'Mission finished', 'Expedition finished'), `You solved all ${c.q.length} questions of ${esc(c.name)}, and marked ${plural(missedIn(c.q), 'fact')} as missed.`, due().left ? '<a class="btn wide go" href="#/r">Start reviews</a>' : ''); }
   cur = q[0];
   const facts = q[3].filter(g => cards.has(g)), n = solved(c.q), head = top_(back, n, c.q.length, `${n} / ${c.q.length}`), where = esc(topic(q));
   return head + (!open ? closed(p.subject, where, q[1]) : `<div class="${facts.length ? 'two' : ''}">${opened(p.subject, where, q[1], q[2])}${facts.length ? `<section><h2>Tap what you missed</h2>${facts.map(factRow).join('')}</section>` : ''}</div>` + bar('<button class="go" data-do="next"><span>Next question</span><kbd>Space</kbd></button>'));
@@ -486,7 +490,7 @@ const rateBar = (names, s, now) => bar(names.map(([n, t, c, under]) => `<button 
 function review(p) {
   const only = p?.subject, back = only ? '#/s/' + key(only) : '#/', today = dayOf(Date.now()), ok = g => { const s = states.get(g); return inReviews(s) && cards.has(g) && !resting(s, today) && (!only || subjectOf(g) === only); };
   if (!cur || !ok(cur)) cur = nextCard(only);
-  if (!cur) { const wait = due(Date.now(), only).wait.length; return finishedPage(back, say('Reviews finished', 'All jobs done'), wait ? `${plural(wait, 'card')} will be ready again in a little while.` : 'Nothing is left right now. Missed facts come back on the day they are due.', '<a class="btn wide" href="#/custom">Custom study</a>'); }
+  if (!cur) { const wait = due(Date.now(), only).wait.length; return finishedPage(back, say('Reviews finished', 'All jobs done', 'All titans defeated'), wait ? `${plural(wait, 'card')} will be ready again in a little while.` : 'Nothing is left right now. Missed facts come back on the day they are due.', '<a class="btn wide" href="#/custom">Custom study</a>'); }
   const [f, b, subj] = cards.get(cur), left = due(Date.now(), only).n, now = Date.now(), s = states.get(cur), done = new Set(answersOn(today).map(x => x[1])).size;
   return top_(back, done, done + left, `${left} left`) + (!open ? closed(subj, esc(subj), f) : opened(subj, esc(subj), f, b) +
     rateBar(set.two ? [[1, 'Again', ''], [3, 'Good', 'go']] : [[1, 'Again', ''], [2, 'Hard', ''], [3, 'Good', 'go'], [4, 'Easy', '']], s, now));
