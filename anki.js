@@ -183,6 +183,16 @@ if (native) {
   setInterval(() => { const A = meta.get('anki'); if (A && !document.hidden && !STUDY.includes(route().page) && Date.now() - Math.max(A.at || 0, ankiDown) > 180000) ankiSync(false, 'look'); }, 60000);       // what is done in Anki meanwhile
 }
 
+// one button on Today for everything that is connected; without a connection it leads to the page that explains it
+const ICON_SYNC = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.500-4L3.500 9.500M3.500 4.500v5h5M4 13a8 8 0 0 0 14.500 4l2-2.500M20.500 19.500v-5h-5"/></svg>';
+let syncingAll = false; const syncButton = () => link || native && meta.has('anki') ? `<button class="sync-btn ${syncingAll ? 'on' : ''}" data-do="syncAll" ${syncingAll ? 'disabled' : ''}>${ICON_SYNC}<span>${syncingAll ? 'Syncing…' : 'Sync now'}</span></button>` : packs.size ? `<a class="btn sync-btn" href="#/sync">${ICON_SYNC}<span>Set up sync</span></a>` : '';
+const showSyncButton = () => { const b = $app.querySelector('button.sync-btn'); if (b) b.outerHTML = syncButton(); };
+ACTIONS.syncAll = async () => {
+  if (syncingAll) return; syncingAll = true; showSyncButton(); const both = link && native && meta.has('anki'); let bad = '';
+  try { if (link) { await sync(true); bad = syncNote; } if (native && meta.has('anki')) { await ankiSync(true); if (both && meta.get('dirty')) await sync(true); } else if (!bad) toast('Synced'); } finally { syncingAll = false; }       // other devices first, so Anki gets their answers too
+  if (route().page === '') { const y = scrollY; render(); scrollTo(0, y); } else showSyncButton();
+};
+
 // Android's back button: close a menu, else go up one page; 0 = leave the app
 function phoneBack() {
   const d = document.querySelector('dialog[open]'), up_ = $app.querySelector('[data-back], a.btn.plain[href^="#/"]'); if (d) { d.close(); return 1; } if (up_) { up_.click(); return 1; } if (route().page) { location.hash = '#/'; return 1; } return 0;
