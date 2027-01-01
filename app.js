@@ -471,6 +471,7 @@ function view({ page, s, p, i, g }) {
   if (page === 'set') return settingsPage(s);
   if (page === 'sync') return syncPage();
   if (page === 'anki') return ankiPage();
+  if (page === 'update') return updatePage();
   if (page === 'widget') return widgetPage();
   if (page === 'del') return partsPage(p);
   if (page === 'pics') return picturesPage();

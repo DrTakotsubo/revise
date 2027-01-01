@@ -98,6 +98,6 @@ function phoneBack() {
 let widgetLater; function phoneWidget() { clearTimeout(widgetLater); widgetLater = setTimeout(() => { if (db) native.widget(JSON.stringify(widgetData())); }, 400); }
 if (native) { window.addEventListener('hashchange', phoneWidget); document.addEventListener('visibilitychange', () => { if (document.hidden && db) native.widget(JSON.stringify(widgetData())); }); }
 
-openDb().then(() => { render(); sync(); if (native) { phoneWidget(); ankiSync(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
+openDb().then(() => { render(); sync(); if (native) { phoneWidget(); ankiSync(); updateCheck(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
 if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
 if ('serviceWorker' in navigator && !native) navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});
