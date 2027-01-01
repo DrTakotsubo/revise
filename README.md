@@ -12,7 +12,7 @@ The app is empty. You load your own card files into it, and they stay on your de
 - **iPhone:** open the link in Safari, tap Share, then **Add to Home Screen**. Do this before you load cards, and always open the app from the home screen.
 - **Laptop:** just open the link.
 
-Then tap **Load a card file**.
+Then tap **Load card files**. You can choose several at once.
 
 ## How to use it
 
@@ -33,6 +33,10 @@ Then tap **Load a card file**.
 **A good day:** reviews first, then read a chapter, then solve its questions the same day.
 
 The same guide is in the app under **How it works**.
+
+## Themes
+
+Tap **Theme** on the Today page: **Scrubs** (calm green), **Meadow** (hand-drawn hills and paper) or **Web City** (comic book red and blue). Each has a light and a dark version. All drawings were made for this app.
 
 ## Keep your progress safe
 
