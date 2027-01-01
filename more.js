@@ -196,6 +196,26 @@ function cramAnswer(n) {
   cur = null; open = false; render(); scrollTo(0, 0);
 }
 
+// ---------- iPhone widget, drawn by the app Scriptable (revise-widget.js) ----------
+let widgetScript = ''; fetch('revise-widget.js').then(r => r.ok ? r.text() : '').then(t => { widgetScript = t; }, () => {});      // ready before the tap: Safari copies only at once
+function widgetData() {
+  const t = today_(), q = due(), a = activity(), coming = Array(61).fill(0); coming[0] = q.repeat;
+  states.forEach((s, g) => { if (inReviews(s) && cards.has(g) && !s.susp && s.step === -1 && s.due > t && s.due <= t + 60) coming[s.due - t]++; });
+  let run = 0; for (let d = a.has(t) ? t : t - 1; a.has(d); d--) run++;
+  const css = getComputedStyle(document.documentElement);
+  return { v: 1, day: t, start: set.dayStart, left: q.left, fresh: q.fresh.length - q.left, perDay: set.newDay, learn: q.soon.length + q.wait.length, run, due: coming, done: Array.from({ length: 84 }, (_, i) => a.get(t - 83 + i) || 0), c: ['card', 'ink', 'soft', 'go'].map(k => css.getPropertyValue('--' + k).trim()) };
+}
+const widgetLink = text => `<a class="btn wide" data-widget href="scriptable:///run/Revise?data=${encodeURIComponent(JSON.stringify(widgetData()))}">${text}</a>`;
+$app.addEventListener('click', e => { if (e.target.closest('[data-widget]')) save('meta', meta, 'widget', Date.now()); });
+function widgetPage() {
+  const ios = /iPhone|iPad/.test(navigator.userAgent), at = meta.get('widget'), step = (n, h, text) => `<section class="step"><h2><span class="no">${n}</span>${h}</h2>${text}</section>`;
+  return up('#/set', 'Settings') + title('iPhone widget', 'Shows your cards for today on the home screen or lock screen. It needs the free app Scriptable.') + (ios ? '' : '<p class="note">This works only on an iPhone or iPad.</p>') +
+    step(1, 'Copy the script', '<button class="wide go" data-do="copyWidget">Copy the script</button>') + step(2, 'Put it into Scriptable', '<p>Open Scriptable and tap <b>+</b>. Paste. Tap the name at the top, call it <b>Revise</b>, then <b>Done</b>. The name must be exactly this.</p>') +
+    step(3, 'Send your numbers', `<p>Scriptable opens and shows what the widget will look like.</p>${widgetLink('Send my numbers')}${at ? `<p class="soft">Last sent: ${new Date(at).toLocaleString()}</p>` : ''}`) +
+    step(4, 'Add the widget', '<p>Hold an empty place on the home screen, tap <b>Edit</b> or <b>+</b>, then <b>Scriptable</b>. Choose the small or medium size. Hold the new widget, tap <b>Edit Widget</b>, and choose the script <b>Revise</b>.</p>') +
+    '<h2>Good to know</h2><p>The widget counts on by itself for the next 60 days, but it cannot see what you answer. After a study session, press <b>Update the iPhone widget</b> on the last page, or send your numbers here. To study, open Revise from its own icon.</p>';
+}
+
 // ---------- statistics ----------
 function chart(name, values, labels, unit) {      // one bar per day; every bar says its number, the tallest one shows it
   const max = Math.max(1, ...values);
@@ -222,7 +242,7 @@ function setting(k) {
   return `<div class="set t-${s.t}"><label for="s-${k}">${s.n}</label>${box}${help}</div>`;
 }
 function settingsPage(panel) {
-  if (!Object.hasOwn(PANELS, panel)) return (packs.size ? '' : up('#/', 'Start')) + title('Settings') + `<div class="list">${Object.entries(PANELS).map(([k, [n, text]]) => `<a class="row" href="#/set/${k}"><b>${n}</b><span class="count" aria-hidden="true">›</span><small>${text}</small></a>`).join('')}</div><h2>Help</h2>${helpLink()}<h2>Reset</h2><button class="wide" data-do="resetSettings">Put all settings back to standard</button>`;
+  if (!Object.hasOwn(PANELS, panel)) return (packs.size ? '' : up('#/', 'Start')) + title('Settings') + `<div class="list">${Object.entries(PANELS).map(([k, [n, text]]) => `<a class="row" href="#/set/${k}"><b>${n}</b><span class="count" aria-hidden="true">›</span><small>${text}</small></a>`).join('')}</div><h2>iPhone widget</h2><a class="btn wide" href="#/widget">Show my cards on the home screen</a><h2>Help</h2>${helpLink()}<h2>Reset</h2><button class="wide" data-do="resetSettings">Put all settings back to standard</button>`;
   const at = meta.get('backup'), items = Object.keys(SETTINGS).filter(k => SETTINGS[k].p === panel).map(setting).join('');
   return up('#/set', 'Settings') + title(PANELS[panel][0]) + (panel === 'look' ? '<h2>Theme</h2>' + looks() + '<h2>Display</h2>' : '') +
     (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>${packs.size ? `<h2>All cards in one file</h2><p class="soft">All ${plural(packs.size, 'subject')} with pictures and your own cards, without your progress. Load it on another device with the button above.</p><button class="wide" data-do="exportAll">Export all cards</button>` : ''}` : '') + `<div class="list sets">${items}</div>` +
@@ -293,6 +313,11 @@ Object.assign(ACTIONS, {
   },
   restoreOne: b => restore([b.dataset.g]), restoreAll: () => confirm(`Restore all ${plural(gone.size, 'deleted card')}?`) && restore([...gone]), restoreSubject: b => restore(ids(whole.get(b.dataset.s))),
   async dropParts() { const p = route().p, parts = partsOf(p), list = [...$app.querySelectorAll('[data-part]:checked')].flatMap(x => { const i = x.dataset.part.lastIndexOf(':'); return parts[x.dataset.part.slice(0, i)][+x.dataset.part.slice(i + 1)][1]; }); if (!list.length) return toast('Tick something first.'); await remove(list); },
+  async copyWidget(b) {
+    if (!widgetScript) return toast('The script is not ready yet. Try again in a moment.');
+    try { await navigator.clipboard.writeText(widgetScript); } catch { const t = document.createElement('textarea'); t.value = widgetScript; document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); if (!ok) return toast('This browser did not allow copying.'); }
+    b.textContent = 'Copied'; toast('Copied. Now paste it into Scriptable.');
+  },
   year(b) { heatPage = Math.min(0, heatPage + +b.dataset.n); const box = $app.querySelector('.heat'); box.outerHTML = heatmap(); heatToday(); },
   format(b) {
     const k = b.dataset.k, at = writing?.isConnected ? writing : document.getElementById('e-f'); if (k !== 'picture') { at.focus(); return document.execCommand(k); }

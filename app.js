@@ -420,7 +420,7 @@ function progressPage() {
 // ---------- solving ----------
 const top_ = (back, a, n, label) => `<header><a class="btn plain" href="${back}" data-back>‹ Close</a>${meter(a, n)}<span>${set.timer && cur ? '<span class="soft num" id="timer">0:00</span>' : ''}${past.length ? '<button class="plain" data-do="undo">Undo</button>' : ''}<span class="soft num">${label}</span>${cur && label ? `<button class="plain dots" data-do="menu" data-g="${cur}" aria-label="Card options">⋯</button>` : ''}</span></header>`;
 const reveal = bar('<button class="go" data-do="show"><span>Show answer</span><kbd>Space</kbd></button>');
-const finishedPage = (back, h, text, extra = '') => top_(back, 1, 1, '') + slotImg('finish', 'backdrop') + confetti() + `<div class="closed end">${buddy('happy')}${title(h)}<p>${text}</p>${extra}<a class="btn wide" href="${back}">Close</a></div>`;
+const finishedPage = (back, h, text, extra = '') => top_(back, 1, 1, '') + slotImg('finish', 'backdrop') + confetti() + `<div class="closed end">${buddy('happy')}${title(h)}<p>${text}</p>${extra}${meta.get('widget') ? widgetLink('Update the iPhone widget') : ''}<a class="btn wide" href="${back}">Close</a></div>`;
 const factNote = s => !inReviews(s) ? '' : s.first === undefined ? 'Added to daily reviews' : 'Already in your reviews';
 const factRow = g => { const s = states.get(g), f = cards.get(g); return `<button class="fact" data-do="miss" data-g="${g}" aria-pressed="${inReviews(s)}" ${s && s.first !== undefined ? 'disabled' : ''}><span class="f">${f[0]}</span><span class="a">${f[1].split('<br><small>')[0]}</span><small>${factNote(s)}</small></button>`; };
 const flagged = () => { const f = states.get(cur)?.flag; return f ? `<span class="flag f${f}" role="img" aria-label="${FLAGS[f]} flag"></span>` : ''; };
@@ -459,6 +459,7 @@ const STUDY = ['q', 'l', 'p', 'r', 'x'];
 function view({ page, s, p, i, g }) {
   if (page === 'help') return help();
   if (page === 'set') return settingsPage(s);
+  if (page === 'widget') return widgetPage();
   if (page === 'del') return partsPage(p);
   if (page === 'pics') return picturesPage();
   if (page === 'pic') return picturePage(s);
@@ -482,7 +483,7 @@ function render() {
   const page = view(r);
   $app.innerHTML = page; $app.className = page.includes('class="two"') ? '' : 'solo';
   document.body.className = study ? 'study' : packs.size ? '' : 'empty';
-  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set' }[r.page] ?? r.page) : '';
+  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', widget: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
   showPictures(); heatToday(); studyExtras(study); showWall(study);

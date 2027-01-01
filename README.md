@@ -42,6 +42,7 @@ The same guide is in the app under **How it works**.
 - **Your own cards:** Today > Add a card. Choose the subject and the deck, or make a new one.
 - **Edit any card:** ⋯ > Edit this card. Change text, tables and pictures, and go back to the original any time.
 - **Heatmap:** on Today and under Statistics.
+- **iPhone widget:** Settings > iPhone widget, with the free app [Scriptable](https://scriptable.app).
 - **Search** can filter: due, new, flagged, suspended, difficult, your own.
 - **Delete cards:** ⋯ on a card, **Select several** in Search, or whole chapters under Settings > Cards and backup. Deleted cards can be restored.
 - **Statistics:** under Progress.
