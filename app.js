@@ -165,8 +165,29 @@ function start() {
   const phone = /iPhone|iPad/.test(navigator.userAgent), installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `<div class="hi big">${buddy()}</div>` + title('Hi, I’m your revision card') + `<p>Load a card file and we can start. It stays on this device, and after that the app works without internet.</p>
     ${installed || !matchMedia('(pointer: coarse)').matches ? '' : `<p class="note"><b>First add the app to your home screen.</b> ${phone ? 'In Safari, tap Share, then Add to Home Screen. Open the app from there and load your cards in it: an iPhone keeps them apart from Safari.' : 'In Chrome, open the ⋮ menu and tap Add to Home screen.'}</p>`}
-    ${loadBtn('Load a card file', 'go')}`;
+    ${loadBtn('Load a card file', 'go')}${helpLink('How does it work?')}`;
 }
+
+// ---------- how it works ----------
+function help() {
+  const rate = [['r1', 'Again', 'I did not know it', 'back in 1 minute'], ['r2', 'Hard', 'I knew it, but struggled', 'back a little sooner'], ['r3 go', 'Good', 'I knew it', 'the normal choice'], ['r4', 'Easy', 'I knew it at once', 'back much later']];
+  const step = (n, h, text) => `<section class="step"><h2><span class="no">${n}</span>${h}</h2>${text}</section>`;
+  return up('#/', 'Today') + `<div class="hi"><div><h1>How it works</h1><p class="soft">Two minutes, then you can start.</p></div>${buddy()}</div>
+    ${step(1, 'Solve section questions', `<p>Open <b>Subjects</b>, choose a chapter and press <b>Start solving</b>. Say the answer in your head or write it down <b>before</b> you tap <b>Show answer</b>. Trying to remember is what makes it stick.</p><p>Each question comes once. When you go on, it is put away.</p>`)}
+    ${step(2, 'Tap what you missed', `<p>Under every answer you see its single facts. Tap only the ones you did not know. Try it:</p>
+      <button class="fact" data-do="demo" aria-pressed="false"><span class="f">How many bones does an adult have?</span><span class="a">206</span><small></small></button>
+      <p>A marked fact joins your daily reviews. The facts you knew stay away, so your pile stays small. Tapped by mistake? Tap it again.</p>`)}
+    ${step(3, 'Do your daily reviews', `<p>Missed facts come back one by one, just before you would forget them. Be honest with the buttons:</p>
+      <div class="list">${rate.map(([c, t, a, b]) => `<div class="how"><span class="rate ${c}">${t}</span><span>${a}<small>${b}</small></span></div>`).join('')}</div>
+      <p>Each button shows when the card comes back. You get at most ${NEW_A_DAY} new facts a day. The rest wait for the next days.</p>`)}
+    ${step(4, 'Pictures and lookalikes', '<p>At the bottom of a subject you find the <b>Picture quiz</b> (what does this show?) and <b>Lookalikes</b> (conditions that are easy to mix up). <b>Knew it</b> puts the card away. <b>Did not know</b> sends it to your daily reviews. Tap a picture to make it bigger.</p>')}
+    ${step(5, 'A good study day', '<ol><li><b>Reviews first</b>, while you are fresh. Try not to skip them: they pile up.</li><li><b>Read a chapter</b> in your notes.</li><li><b>Solve its section questions</b> the same day, and mark what you missed.</li><li><b>A few pictures or lookalikes</b> if you have time left.</li></ol><p>See <b>Most missed topics</b> under Progress to decide what to read again.</p>')}
+    ${step(6, 'Keep your progress safe', `<p>Your progress is only on this device. Under <b>Progress</b>, press <b>Save a backup</b> once a week and keep the file somewhere else. Clearing the browser’s data or losing the phone deletes everything without it.</p><p>On a new phone, load the card files first, then the backup.</p>`)}
+    ${step(7, 'Add a subject', '<p>Under <b>Subjects</b>, press <b>Load a card file</b>. A newer file for the same subject replaces the old cards and keeps your progress. After loading, everything works without internet.</p>')}
+    <section class="step keys"><h2>Keys on a laptop</h2><p><b>Space</b> show answer or go on · <b>1–4</b> rate a review · <b>1–9</b> mark a fact · <b>U</b> undo · <b>R</b> reviews · <b>/</b> search · <b>Esc</b> close</p></section>
+    <a class="btn go wide" href="#/${packs.size ? 'subjects' : ''}">${packs.size ? 'Choose a chapter' : 'Load your first card file'}</a>`;
+}
+const helpLink = (text = 'How it works') => `<a class="btn wide" href="#/help">${text}</a>`;
 
 function resume() {       // the chapter last worked on, or the first one that is not finished
   const l = meta.get('last'), p = l && packs.get(l.subject);
@@ -183,6 +204,7 @@ function home() {
     <section class="today ${n ? '' : 'none'}">${n ? `<div><b class="big num">${n}</b>${n === 1 ? 'card' : 'cards'} to review</div><p>${parts}</p><a class="btn" href="#/r">Start reviews <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
     ${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${NEW_A_DAY} new a day.</p>` : ''}
     ${r ? `<h2>Continue solving</h2><div class="list">${row(`#/q/${key(r[0].subject)}/${r[1]}`, r[0].chapters[r[1]].name, solved(r[0].chapters[r[1]].q), r[0].chapters[r[1]].q.length, esc(r[0].subject), r[0].subject)}</div>` : ''}
+    ${states.size < 20 ? `<h2>New here?</h2>${helpLink()}` : ''}
     ${extra.length ? `<h2>For a change</h2><div class="tiles">${extra.slice(0, 4).map(([t, s, h]) => `<a class="tile" ${hue(s)} href="${h}">${badge(s)}<span><b>${t}</b><small>${esc(s)}</small></span></a>`).join('')}</div>` : ''}
     ${states.size > 20 && (!at || Date.now() - at > 7 * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
 }
@@ -234,7 +256,7 @@ function progressPage() {
   return title('Progress') + `<h2>Questions solved</h2><div class="list">${[...packs.keys()].sort().map(s => { const l = allQuestions(packs.get(s)); return row('#/s/' + key(s), s, solved(l), l.length, '', s); }).join('')}</div>
     <h2>Cards in your reviews</h2><div class="stats">${stat(waiting, 'not started')}${stat(on.length - waiting - learnt.length, 'being learnt')}${stat(learnt.length - firm, 'back within 3 weeks')}${stat(firm, 'back after 3 weeks or more')}</div>
     <h2>Most missed topics</h2>${weak.length ? `<div class="list">${weak.map(x => `<a class="row" href="${x.href}"><b>${esc(x.t)}</b><span class="count num">${x.n} missed</span><small>${esc(x.c.name)}</small>${meter(x.n, weak[0].n, 'm')}</a>`).join('')}</div>` : '<p class="soft">Topics show up here once you tap missed facts.</p>'}
-    <h2>Backup</h2><p class="soft">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide" data-do="backup">Save a backup</button>${loadBtn('Load a backup')}`;
+    <h2>Backup</h2><p class="soft">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide" data-do="backup">Save a backup</button>${loadBtn('Load a backup')}<h2>Help</h2>${helpLink()}`;
 }
 
 // ---------- solving ----------
@@ -273,6 +295,7 @@ function chance(g, s) { let h = (s.last || 0) >>> 0; for (const c of g) h = Math
 
 const route = () => { const [, page = '', s = '', i, g] = location.hash.split('/'); let p; try { p = packs.get(decodeURIComponent(s)); } catch { } return { page, p, i, g }; };
 function view({ page, p, i, g }) {
+  if (page === 'help') return help();
   if (!packs.size) return start();
   if (page === 'r') return review();
   if (page === 'subjects') return subjects();
@@ -328,6 +351,7 @@ const ACTIONS = {
     d.addEventListener('click', () => d.close()); d.addEventListener('close', () => d.remove()); document.body.append(d); d.showModal();
   },
   file: () => $file.click(), backup,
+  demo(b) { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); b.querySelector('small').textContent = on ? 'Added to daily reviews (only an example)' : ''; },
   show() { open = true; render(); },
   async next() {
     const { page, p, i, g } = route(), done = put({ done: Date.now() });

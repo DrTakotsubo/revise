@@ -67,6 +67,12 @@ progress.m::-webkit-progress-value{background:var(--mark)}progress.m::-moz-progr
 input[type=search]{font:inherit;width:100%;min-height:54px;padding:.5rem 1.1rem;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:18px}
 .note{background:var(--tint);border-radius:var(--r);padding:.9rem 1.1rem;margin:1.25rem 0}
 
+/* how it works */
+.step{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:1.1rem 1.2rem;margin:.9rem 0}.step h2{display:flex;align-items:center;gap:.7rem;margin:0 0 .5rem}.step .list{box-shadow:none}.step ol{padding-left:1.3rem;margin:.5rem 0}.step li{margin:.4rem 0}.step .fact{border-color:var(--line)}
+.no{display:grid;place-items:center;flex:none;width:2rem;height:2rem;border-radius:50%;background:var(--tint);color:var(--go);font-size:1rem}
+.how{display:grid;grid-template-columns:5rem 1fr;gap:.9rem;align-items:center;padding:.45rem 0}.how .rate{text-align:center;padding:.55rem 0;border-radius:14px;font-weight:600}.how small{display:block}
+.keys{display:none}
+
 /* solving */
 .study main{max-width:44rem;min-height:100dvh;padding-top:env(safe-area-inset-top);padding-bottom:calc(env(safe-area-inset-bottom) + 7rem);display:flex;flex-direction:column}
 header{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.5rem;min-height:60px;margin:0 -.5rem}
@@ -113,6 +119,6 @@ img[data-pic]{display:block;width:auto;height:auto;min-height:11rem;max-width:10
   .two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:2rem;align-items:start}.two h2{margin-top:.5rem}
   .front{font-size:1.5rem}.sheet{padding:1.75rem}
 }
-@media(min-width:900px) and (hover:hover){kbd{display:inline-block;font:600 .75rem/1.5 ui-monospace,monospace;border:1px solid currentColor;border-radius:5px;padding:0 .35rem;opacity:.65}.bar button{flex-direction:row;gap:.6rem}}
+@media(min-width:900px) and (hover:hover){.keys{display:block}kbd{display:inline-block;font:600 .75rem/1.5 ui-monospace,monospace;border:1px solid currentColor;border-radius:5px;padding:0 .35rem;opacity:.65}.bar button{flex-direction:row;gap:.6rem}}
 @media(hover:hover){.row:hover,nav a:hover{background:var(--tint)}.fact:not(:disabled):hover{border-color:var(--line)}.fact[aria-pressed=true]:not(:disabled):hover{border-color:var(--mark)}.tile:hover{transform:translateY(-2px)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}.confetti{display:none}}

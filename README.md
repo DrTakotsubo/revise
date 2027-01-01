@@ -1,0 +1,66 @@
+# Revise
+
+A free flashcard app for your phone or laptop. It works without internet and has no account, no ads and no tracking.
+
+**Open it: https://drtakotsubo.github.io/revise/**
+
+The app is empty. You load your own card files into it, and they stay on your device.
+
+## Install
+
+- **Android:** open the link in Chrome, tap ⋮, then **Add to Home screen**.
+- **iPhone:** open the link in Safari, tap Share, then **Add to Home Screen**. Do this before you load cards, and always open the app from the home screen.
+- **Laptop:** just open the link.
+
+Then tap **Load a card file**.
+
+## How to use it
+
+1. **Solve section questions.** Open Subjects, choose a chapter, and try to answer before you tap **Show answer**. Each question comes once.
+2. **Tap what you missed.** Under every answer are its single facts. The ones you tap are marked in yellow and join your daily reviews. The ones you knew stay away.
+3. **Do your daily reviews.** Cards come back just before you would forget them.
+
+   | Button | Press it when |
+   |---|---|
+   | Again | you did not know it |
+   | Hard | you knew it, but struggled |
+   | Good | you knew it (the normal choice) |
+   | Easy | you knew it at once |
+
+   You get at most 25 new facts a day.
+4. **Picture quiz and lookalikes** are at the bottom of a subject. **Did not know** sends a card to your daily reviews.
+
+**A good day:** reviews first, then read a chapter, then solve its questions the same day.
+
+The same guide is in the app under **How it works**.
+
+## Keep your progress safe
+
+Your progress is only on your device. Under **Progress**, press **Save a backup** once a week. On a new phone, load the card files first, then the backup. Loading a backup replaces the progress on that device.
+
+## Keys on a laptop
+
+| Key | What it does |
+|---|---|
+| Space | show answer, next question, Good |
+| 1 to 4 | Again, Hard, Good, Easy |
+| 1 to 9 | mark a fact as missed |
+| U | undo |
+| R | start reviews |
+| / | search |
+| Esc | close |
+
+## Card files
+
+A card file is JSON. Please load only cards you are allowed to use, and do not add card files to this project.
+
+```json
+{
+  "kind": "cards", "v": 1, "subject": "My subject",
+  "chapters": [{ "name": "01 First chapter", "q": [["q1", "Question", "Answer<br><small>My subject 01 · Topic · page 1</small>", ["f1"]]] }],
+  "facts": { "f1": ["Single fact?", "Its answer"] },
+  "looks": []
+}
+```
+
+`q1` and `f1` are ids. Each must be used only once in all your files. The spacing of the reviews uses FSRS-6, the same method as Anki.
