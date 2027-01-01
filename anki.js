@@ -99,13 +99,19 @@ let ankiDirty = false, ankiLater = 0, ankiDown = 0;
 function ankiSoon(wait = 15000) {       // something changed here: send it once there is a short pause
   if (!native || !meta.has('anki')) return; ankiDirty = true; clearTimeout(ankiLater); ankiLater = setTimeout(() => { if (Date.now() - ankiDown < 120000 && !document.hidden) return ankiSoon(60000); ankiSync(false, 'quick'); }, wait);
 }
+// Spacing: the user's own FSRS values live in Anki. They are taken over whenever they changed there, so both sides plan alike; a change made here stays until then.
+async function ankiSpacing(A) {
+  const c = await anki('getDeckConfig', { deck: `${TOP}::${HOMES.f}` }); if (!isObject(c)) return; const P = c.fsrsParams6, mins = x => Array.isArray(x) ? x.map(n => +(+n).toFixed(2) + 'm').join(' ') : '';
+  const got = { weights: Array.isArray(P) && P.length === 21 ? P.map(x => +(+x).toFixed(4)).join(', ') : '', retention: Math.round(c.desiredRetention * 100), steps: mins(c.new?.delays), resteps: mins(c.lapse?.delays), maxIvl: c.rev?.maxIvl }, sig = JSON.stringify(got); if (sig === A.conf) return;
+  let n = 0; for (const [k, v] of Object.entries(got)) { const ok = goodSetting(k, v); if (ok !== undefined && ok !== set[k]) { set[k] = ok; n++; } } A.conf = sig; A.confAt = Date.now(); if (n) { applySettings(); studySettings(); }
+}
 async function ankiSync(asked = false, how = 'full') {
   const A = meta.get('anki'); if (!native || !A || !db) return; if (ankiBusy) { if (how === 'quick') ankiSoon(3000); return; } ankiBusy = true; clearTimeout(ankiLater); const quietly = how !== 'full' && !asked; if (!quietly) showAnki('Exchanging with Anki…'); const began = Date.now(); let changed = false; ankiDirty = false;
   try {
     if (!await findLaptop(A, how !== 'look')) { if (how !== 'look') throw Error(NO_LAPTOP); showAnki(''); return; } if (!quietly) showAnki('Exchanging with Anki…');
     const list = JSON.parse(atob(await anki('retrieveMediaFile', { filename: '_revise-ids.json' }) || 'bnVsbA==')); if (!isObject(list) || list.v !== 1 || !isObject(list.ids) || !isText(list.top) || /["\\]/.test(list.top)) throw Error('The list of cards is missing in Anki.'); TOP = list.top;
     let cloud = how === 'full'; if (cloud) try { await anki('sync'); } catch (e) { if (!e.message.startsWith('Anki:')) throw e; cloud = false; }       // brings what was done in AnkiDroid
-    const own = await ankiTexts(A); if (own.n) changed = true;
+    await ankiSpacing(A); const own = await ankiTexts(A); if (own.n) changed = true;
     const kinds = kindsOf(), idOf = new Map([...Object.entries(list.ids).filter(([g]) => kinds.has(g)), ...[...own.ids].filter(([g]) => mine.has(g) && !gone.has(g))]); idOf.forEach((c, g) => { if (own.ids.has(g)) kinds.set(g, mine.get(g).k || 'f'); }); const guidOf = new Map([...idOf].map(([g, c]) => [c, g])), today = dayOf(Date.now()) - dayOf(list.crt * 1000), find = q => anki('findCards', { query: q }), deck = n => `"deck:${TOP}::${n}"`;
     const [facts, rest, quiz] = [await find(`${deck('2 Fact Cards')} -is:suspended`), await find(`"deck:${TOP}" (-is:new or -flag:0)`), await find(`(${deck('1 Section Questions')} or ${deck('3 Image Quiz')} or ${deck('4 Lookalikes')}) is:suspended is:new`)];
     const now = new Map(); for (const [id, c] of await ankiCards([...new Set([...facts, ...rest])].filter(id => guidOf.has(id)))) now.set(guidOf.get(id), c); quiz.forEach(id => { const g = guidOf.get(id); if (g && !now.has(g)) now.set(g, { solved: true }); });
@@ -185,6 +191,6 @@ function phoneBack() {
 let widgetLater; function phoneWidget() { clearTimeout(widgetLater); widgetLater = setTimeout(() => { if (db) native.widget(JSON.stringify(widgetData())); }, 400); }
 if (native) { window.addEventListener('hashchange', phoneWidget); document.addEventListener('visibilitychange', () => { if (document.hidden && db) native.widget(JSON.stringify(widgetData())); }); }
 
-openDb().then(() => { render(); sync(); if (native) { phoneWidget(); ankiSync(); updateCheck(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
+openDb().then(() => { render(); opened_(); sync(); if (native) { phoneWidget(); ankiSync(); updateCheck(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; });
 if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
 if ('serviceWorker' in navigator && !native) navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => {});

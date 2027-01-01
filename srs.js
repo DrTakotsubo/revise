@@ -44,13 +44,14 @@ function memory(s, d, g, days) {
   return [clamp(s2, 0.001, 36500), clamp(W[7] * d0(4) + (1 - W[7]) * moved, 1, 10)];
 }
 
-// Anki's fuzz, so cards learnt together do not stay together. r is 0..1.
-function fuzz(ivl, r) {
-  if (ivl < 2.5) return Math.max(1, Math.round(ivl));
-  const by = 1 + 0.15 * (Math.min(ivl, 7) - 2.5) + 0.1 * Math.max(0, Math.min(ivl, 20) - 7) + 0.05 * Math.max(0, ivl - 20);
-  const lo = Math.max(2, Math.round(ivl - by)), hi = Math.round(ivl + by);
-  return lo + Math.floor(r * (hi - lo + 1));
+// Anki's fuzz, so cards learnt together do not stay together. r is 0..1. Same rules as Anki's own code (rslib/src/scheduler/states/fuzz.rs).
+function fuzzRange(ivl, min, max) {
+  min = Math.min(min, max); ivl = clamp(ivl, min, max); const by = ivl < 2.5 ? 0 : 1 + 0.15 * (Math.min(ivl, 7) - 2.5) + 0.1 * Math.max(0, Math.min(ivl, 20) - 7) + 0.05 * Math.max(0, ivl - 20);
+  const lo = clamp(Math.round(ivl - by), min, max), hi = clamp(Math.round(ivl + by), min, max); return [lo, hi === lo && hi > 2 && hi < max ? lo + 1 : hi];
 }
+function fuzz(ivl, r, min = 1, max = cfg.maxIvl) { const [lo, hi] = fuzzRange(ivl, min, max); return lo + Math.floor(r * (hi - lo + 1)); }
+// a wait that grows is longer than the one before; one that hardly changes is not made shorter by the fuzz
+function notBefore(ivl, before) { const n = Math.round(ivl); return n > before ? before + 1 : before <= fuzzRange(ivl, 1, cfg.maxIvl)[1] ? before : 0; }
 
 // State after answering g (1 Again, 2 Hard, 3 Good, 4 Easy).
 function answer(st, g, now, r) {
@@ -60,11 +61,12 @@ function answer(st, g, now, r) {
   const wait = (n, minutes) => ({ ...out, step: n, due: now + minutes * MIN });
   if (!learning && g === 1) return { ...wait(0, cfg.resteps[0]), re: 1, lapses: out.lapses + 1 };
   if (learning && g === 1) return wait(0, steps[0]);
-  if (learning && g === 2) return wait(step, step ? steps[step] : steps.length > 1 ? (steps[0] + steps[1]) / 2 : steps[0] * 1.5);
+  if (learning && g === 2) return wait(step, step ? steps[step] : steps.length > 1 ? (steps[0] + steps[1]) / 2 : Math.min(steps[0] * 1.5, steps[0] + 1440));
   if (learning && g === 3 && step + 1 < steps.length) return wait(step + 1, steps[step + 1]);
-  let ivl = 0;      // each better button waits at least a day longer
-  for (let k = learning ? 3 : 2; k <= g; k++) ivl = Math.max(ivl + 1, fuzz(interval(memory(st.s, st.d, k, days)[0]), r));
-  return { ...out, re: 0, due: today + Math.min(ivl, cfg.maxIvl) };
+  const want = k => interval(memory(st.s, st.d, k, days)[0]), whole = x => Math.max(1, Math.round(x)); let ivl = 0;      // each better button waits at least a day longer
+  if (learning) ivl = g === 4 ? fuzz(whole(want(4)), r, fuzz(want(3), r) + 1) : fuzz(whole(want(3)), r);
+  else for (let k = 2; k <= g; k++) { const x = want(k); ivl = fuzz(x, r, Math.max(ivl + 1, notBefore(x, Math.max(0, st.due - st.last)))); }
+  return { ...out, re: 0, due: today + ivl };
 }
 
 const spell = n => n < 31 ? n + (n === 1 ? ' day' : ' days') : n < 365 ? (n / 30.4).toFixed(1) + ' months' : (n / 365).toFixed(1) + ' years';

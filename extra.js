@@ -31,10 +31,10 @@ Object.assign(ACTIONS, {
 
 // ---------- sounds ----------
 // One sound for each moment: built in (made here from simple tones), the user's own file, or none. Own files stay on this device ('snd:<moment>' in the meta store).
-const MOMENTS = { start: ['Start', 'When you begin solving or reviewing'], show: ['Answer shown', 'When you turn a card over'], right: ['Right', 'Good, Easy, Hard, Knew it, or nothing missed'], wrong: ['Wrong', 'Again, Did not know, or a fact you missed'], finish: ['Finished', 'When a chapter or your reviews are done'], music: ['Background music', 'Plays again and again while you study'] };
-const TONES = { start: [[523, 0, .12], [659, .1, .12], [784, .2, .22]], show: [[440, 0, .07]], right: [[660, 0, .1], [880, .09, .2]], wrong: [[300, 0, .14], [220, .13, .24]], finish: [[523, 0, .14], [659, .12, .14], [784, .24, .14], [1047, .36, .45]] };
-const sound = k => meta.get('snd:' + k) || (k === 'show' || k === 'music' ? 'off' : 'built');       // 'built', 'off' or {name, blob}
-let ac, effect, music, studying = false, atEnd = false, missedNow = false;
+const MOMENTS = { open: ['App opened', 'Once when you open Revise, or come back after 10 minutes. It ends when you start studying'], start: ['Start', 'When you begin solving or reviewing'], show: ['Answer shown', 'When you turn a card over'], right: ['Right', 'Good, Easy, Hard, Knew it, or nothing missed'], wrong: ['Wrong', 'Again, Did not know, or a fact you missed'], finish: ['Finished', 'When a chapter or your reviews are done'], music: ['Background music', 'Plays again and again while you study'] };
+const TONES = { open: [[392, 0, .16], [523, .14, .16], [659, .28, .16], [784, .42, .5]], start: [[523, 0, .12], [659, .1, .12], [784, .2, .22]], show: [[440, 0, .07]], right: [[660, 0, .1], [880, .09, .2]], wrong: [[300, 0, .14], [220, .13, .24]], finish: [[523, 0, .14], [659, .12, .14], [784, .24, .14], [1047, .36, .45]] };
+const sound = k => meta.get('snd:' + k) || (k === 'show' || k === 'music' || k === 'open' ? 'off' : 'built');       // 'built', 'off' or {name, blob}
+let ac, effect, music, tune, leftAt = 0, studying = false, atEnd = false, missedNow = false;
 function audio() { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ac ||= new C(); if (ac.state === 'suspended') ac.resume().catch(() => {}); return ac; }
 function playFile(blob, volume, loop) {       // -> {stop, pause, go}
   const url = URL.createObjectURL(blob), a = new Audio(url), c = audio(), gain = c?.createGain(); a.loop = loop; if (c) { gain.gain.value = volume / 100; c.createMediaElementSource(a).connect(gain).connect(c.destination); }
@@ -49,21 +49,29 @@ function cue(k, always) {
 }
 function musicOn() { const s = sound('music'); if (!set.sound || music || typeof s !== 'object' || document.hidden) return; music = playFile(s.blob, set.musicVol, true); }
 function musicOff() { music?.stop(); music = null; }
+// Music for opening the app. A browser allows sound only after the first touch; the Android app plays at once.
+async function opened_() {
+  if (!set.sound || sound('open') === 'off' || studying) return; const c = audio(); if (!c) return; for (let i = 0; i < 6 && c.state !== 'running'; i++) await new Promise(r => setTimeout(r, 60));
+  const go_ = () => { const s = sound('open'); if (!set.sound || s === 'off' || studying || tune || document.hidden) return; if (s === 'built') cue('open'); else { tune = playFile(s.blob, set.musicVol, false); tune.el.addEventListener('ended', () => { tune = null; }); } };
+  if (c.state === 'running') return go_(); const first = () => { removeEventListener('pointerup', first); removeEventListener('keydown', first); setTimeout(go_, 60); }; addEventListener('pointerup', first); addEventListener('keydown', first);
+}
+function tuneOff() { tune?.stop(); tune = null; }
 function soundPage(study) {       // after every drawn page
+  if (study) tuneOff();
   const end = study && !!$app.querySelector('.closed.end'); if (study && !studying && !end) cue('start'); if (end && !atEnd) { const wait = effect ? 350 : 0; setTimeout(() => cue('finish'), wait); }
   study && !end ? musicOn() : musicOff(); studying = study; atEnd = end;
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { music?.pause(); effect?.stop(); } else if (music) { audio(); music.go(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { leftAt = Date.now(); music?.pause(); effect?.stop(); tuneOff(); } else if (leftAt && Date.now() - leftAt > 600000 && !studying) opened_(); else if (music) { audio(); music.go(); } });
 for (const e of ['pointerup', 'touchend', 'keydown']) addEventListener(e, () => { if (set.sound) audio(); }, { passive: true, capture: true });       // phones allow sound only after a touch
-const soundList = () => `<h2>Your sounds</h2><p class="soft">Choose a file for any moment, such as an MP3, M4A, OGG or WAV. Files stay on this device and are not in the backup.</p><div class="list sets">${Object.entries(MOMENTS).map(([k, [n, text]]) => { const s = sound(k), own = typeof s === 'object', b = (what, t) => `<button data-do="snd${what}" data-k="${k}" aria-label="${t}: ${n}">${t}</button>`;
+const soundList = () => `<h2>Your sounds</h2><p class="soft">Choose a file for any moment. MP3, M4A (AAC), WAV and FLAC work everywhere. Files stay on this device and are not in the backup.</p><div class="list sets">${Object.entries(MOMENTS).map(([k, [n, text]]) => { const s = sound(k), own = typeof s === 'object', b = (what, t) => `<button data-do="snd${what}" data-k="${k}" aria-label="${t}: ${n}">${t}</button>`;
   return `<div class="set snd"><span><b>${n}</b><small>${text}</small><small class="now">${own ? esc(s.name) : s === 'built' ? 'Built-in sound' : 'No sound'}</small></span><span class="snd-btn">${s === 'off' ? '' : b('Play', 'Play')}${b('File', own ? 'Change' : 'Choose file')}${own || s === 'off' && k !== 'music' ? b('Built', k === 'music' ? 'Remove' : 'Built-in') : ''}${s === 'off' || k === 'music' ? '' : b('Off', 'None')}</span></div>`; }).join('')}</div><p class="soft">On an iPhone the silent switch can mute these sounds.</p>`;
 Object.assign(ACTIONS, {
-  sndPlay(b) { const k = b.dataset.k, was = effect; if (b.textContent === 'Stop') { was?.stop(); effect = null; b.textContent = 'Play'; return; } if (k === 'music') { was?.stop(); effect = playFile(sound(k).blob, set.musicVol, false); } else cue(k, true); if (typeof sound(k) === 'object') { b.textContent = 'Stop'; effect.el.addEventListener('ended', () => { b.textContent = 'Play'; }); } },
+  sndPlay(b) { const k = b.dataset.k, was = effect; if (b.textContent === 'Stop') { was?.stop(); effect = null; b.textContent = 'Play'; return; } tuneOff(); if (k === 'music') { was?.stop(); effect = playFile(sound(k).blob, set.musicVol, false); } else cue(k, true); if (typeof sound(k) === 'object') { b.textContent = 'Stop'; effect.el.addEventListener('ended', () => { b.textContent = 'Play'; }); } },
   async sndOff(b) { effect?.stop(); await save('meta', meta, 'snd:' + b.dataset.k, 'off'); keepPlace(); }, async sndBuilt(b) { effect?.stop(); await save('meta', meta, 'snd:' + b.dataset.k); keepPlace(); },
   sndFile(b) {
     const k = b.dataset.k, i = document.createElement('input'); i.type = 'file'; i.accept = 'audio/*'; i.hidden = true; document.body.append(i); i.addEventListener('cancel', () => i.remove());
     i.addEventListener('change', async () => {
-      const f = i.files[0]; i.remove(); if (!f) return; const most = k === 'music' ? 60 : 15; if (f.size > most * 1e6) return toast(`This file is too big. The limit is ${most} MB.`);
+      const f = i.files[0]; i.remove(); if (!f) return; const most = k === 'music' || k === 'open' ? 60 : 15; if (f.size > most * 1e6) return toast(`This file is too big. The limit is ${most} MB.`);
       const blob = new Blob([await f.arrayBuffer()], { type: f.type }), url = URL.createObjectURL(blob), a = new Audio(), fine = await new Promise(r => { a.oncanplay = () => r(true); a.onerror = () => r(false); setTimeout(() => r(false), 8000); a.src = url; a.load(); }); URL.revokeObjectURL(url);
       if (!fine) return toast('This file cannot be played here. Try an MP3.'); effect?.stop(); await save('meta', meta, 'snd:' + k, { name: f.name.slice(0, 80), blob }); if (!set.sound) { set.sound = true; applySettings(); } keepPlace(); toast(`${MOMENTS[k][0]}: ${f.name}`);
     });
@@ -71,5 +79,5 @@ Object.assign(ACTIONS, {
   },
 });
 function keepPlace() { const y = scrollY; render(); scrollTo(0, y); }
-$app.addEventListener('input', e => { const k = e.target.dataset?.set; if (k === 'musicVol') { music?.loud(+e.target.value); if (effect?.loud) effect.loud(+e.target.value); } });
+$app.addEventListener('input', e => { const k = e.target.dataset?.set; if (k === 'musicVol') { music?.loud(+e.target.value); tune?.loud(+e.target.value); if (effect?.loud) effect.loud(+e.target.value); } });
 $app.addEventListener('change', e => { const k = e.target.dataset?.set; if (k === 'sound' && set.sound || k === 'soundVol') cue('right', true); });
