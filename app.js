@@ -62,7 +62,7 @@ async function openDb() {
 }
 async function save(store, map, k, v) {
   if (link && store === 'mine') { if (v) v = { ...v, m: Date.now() }; else { const x = { ...meta.get('mineGone'), [k]: Date.now() }; save('meta', meta, 'mineGone', x); } }
-  if (link && (store === 'mine' || store === 'log')) touched();
+  if (link && (store === 'mine' || store === 'log')) touched(); if (store === 'mine' && !ankiBusy) ankiSoon();
   if (link && store === 'log' && v === undefined) save('meta', meta, 'undone', [...(meta.get('undone') || []), k]);
   v === undefined ? map.delete(k) : map.set(k, v);
   try {
@@ -71,7 +71,7 @@ async function save(store, map, k, v) {
     await finished(t);
   } catch (e) { alert('This could not be saved on your device. Free some space, then close and open the app again.\n' + e); }
 }
-function setState(g, v) { if (link || meta.has('anki')) { v = { ...v, m: Date.now() }; if (link) touched(); } return save('states', states, g, v); }      // with sync, a card without progress keeps the time
+function setState(g, v, fromAnki) { if (!fromAnki) ankiSoon(); if (link || meta.has('anki')) { v = { ...v, m: Date.now() }; if (link) touched(); } return save('states', states, g, v); }      // with sync, a card without progress keeps the time
 function addCards(p) { Object.entries(p.facts).forEach(([g, c]) => cards.set(g, [...c, p.subject])); [...p.looks, ...allPics(p)].forEach(([g, f, b]) => cards.set(g, [f, b, p.subject])); }
 
 const html = text => esc(text.trim()).replace(/\n/g, '<br>');

@@ -1,13 +1,29 @@
 'use strict';
 // Exchanging progress with the Anki on the user's laptop, through the add-on AnkiConnect. Only in the Android app: a web page may not ask other computers.
 // Anki plans the reviews: new answers from Revise are given to Anki, and the plan Anki makes of them comes back. What changed is found by comparing both sides with the last exchange.
+const NO_LAPTOP = 'The laptop does not answer. Is it on, with Tailscale on both or both in the same network?';
 const asks = new Map(); let askId = 0, ankiBusy = false, ankiNote = '';
 window.nativeReply = (id, code, body) => { asks.get(id)?.(code, body); asks.delete(id); };
-const ask = (path, body, key = '') => new Promise((ok, no) => {
-  asks.set(++askId, (code, t) => { if (!code) return no(Error('The laptop does not answer. Is Anki open, and are both on the same network? The laptop’s address may have changed.')); if (code === 401 || code === 403) return no(Error('AnkiConnect does not accept the key.')); try { ok(JSON.parse(t)); } catch { no(Error(code === 502 ? 'The laptop answers, but Anki is not open.' : `The laptop answered ${code}.`)); } });
-  native.post(askId, meta.get('anki').address + path, key, JSON.stringify(body));
+const ask = (path, body, key = '', to = meta.get('anki').address) => new Promise((ok, no) => {
+  asks.set(++askId, (code, t) => { if (!code) return no(Error(NO_LAPTOP)); if (code === 401 || code === 403) return no(Error('AnkiConnect does not accept the key.')); try { ok(JSON.parse(t)); } catch { no(Error(code === 502 ? 'The laptop answers, but Anki is not open.' : `The laptop answered ${code}.`)); } });
+  native.post(askId, to + path, key, JSON.stringify(body));
 });
 async function anki(action, params = {}) { const r = await ask('/', { action, version: 6, key: meta.get('anki').key, params }); if (r.error) throw Error(/key/.test(r.error) ? 'AnkiConnect does not accept the key.' : 'Anki: ' + r.error); return r.result; }
+// ---------- finding the laptop ----------
+// Through Tailscale the helper on the laptop answers (anki_link.py): it opens Anki when it is closed, and says the laptop's address in the home network, which is the second way.
+const pause = ms => new Promise(r => setTimeout(r, ms)), helperAt = () => { const m = [meta.get('anki').address, meta.get('anki').far, localStorage.updateFrom].map(a => /^https:\/\/([\w.-]+\.ts\.net)/.exec(a || '')).find(Boolean); return m && `https://${m[1]}:8444`; };
+async function hello(to, wake) {       // -> {anki: is it open, lan}
+  const say = key => ask('/', { action: 'reviseHello', version: 6, ...(key ? { key } : {}), params: { wake } }, '', to), key = meta.get('anki').key;
+  if (to.startsWith('http:')) { const r = await say(''); if (!/key/.test(r.error || '')) throw Error(NO_LAPTOP); }       // not encrypted: the key is only sent to something that asks for it like AnkiConnect
+  const r = await say(key); if (/unsupported/.test(r.error || '')) return { anki: true }; if (r.error) throw Error(/key/.test(r.error) ? 'AnkiConnect does not accept the key.' : 'Anki: ' + r.error); return r.result;
+}
+async function findLaptop(A, wake) {       // -> true if Anki is ready; Tailscale first, the home network a moment later
+  const far = helperAt(), near = [...new Set([A.address, ...(A.lan || []).map(ip => `http://${ip}:8765`)])].filter(a => a?.startsWith('http:')); let found = false, bad = null;
+  const go_ = async (to, wait) => { await pause(wait); if (found) throw Error('late'); const r = await hello(to, wake); if (found) throw Error('late'); found = true; return { to, ...r }; }, failed = e => { if (/key/.test(e.message)) bad = e; throw e; };
+  let r; try { r = await Promise.any([...(far ? [go_(far, 0).catch(failed)] : []), ...near.map(a => go_(a, far ? 2500 : 0).catch(failed))]); } catch { throw bad || Error(NO_LAPTOP); }
+  A.address = r.to; if (r.to.startsWith('https:')) A.far = r.to; A.way = r.to.startsWith('https:') ? 'Tailscale' : 'Wi-Fi'; if (Array.isArray(r.lan)) A.lan = r.lan.filter(ip => laptopAddress(ip)).slice(0, 4); if (r.anki) return true; if (!wake) return false;
+  showAnki('Opening Anki on the laptop…'); for (let i = 0; i < 40; i++) { await pause(1200); if ((await hello(r.to, wake)).anki) return true; } throw Error('Anki did not open on the laptop. Please open it there.');
+}
 async function ankiCards(ids) {       // full card states, in pieces
   const out = new Map(); for (let i = 0; i < ids.length; i += 200) { const r = await ask('/api/v1', { jsonrpc: '2.0', id: 1, method: 'cards.getMany', params: { ids: ids.slice(i, i + 200).map(String) } }, meta.get('anki').key); if (r.error) throw Error('Anki: ' + r.error.message); r.result.items.forEach(x => { if (x.result) out.set(+x.result.id, x.result); }); } return out;
 }
@@ -78,11 +94,17 @@ async function ankiTexts(A) {       // -> {ids: Map(id -> Anki card), added: Set
   }
   if (drop.length) await setGone([...gone, ...drop]); if (out.n) allCards(); await save('meta', meta, 'anki', A); return out;
 }
-async function ankiSync(asked = false) {
-  const A = meta.get('anki'); if (!native || !A || ankiBusy || !db) return; ankiBusy = true; showAnki('Exchanging with Anki…'); const began = Date.now(); let changed = false;
+// how: 'full' also exchanges with AnkiWeb; 'quick' is the one during and after studying; 'look' only fetches, and never opens Anki
+let ankiDirty = false, ankiLater = 0, ankiDown = 0;
+function ankiSoon(wait = 15000) {       // something changed here: send it once there is a short pause
+  if (!native || !meta.has('anki')) return; ankiDirty = true; clearTimeout(ankiLater); ankiLater = setTimeout(() => { if (Date.now() - ankiDown < 120000 && !document.hidden) return ankiSoon(60000); ankiSync(false, 'quick'); }, wait);
+}
+async function ankiSync(asked = false, how = 'full') {
+  const A = meta.get('anki'); if (!native || !A || !db) return; if (ankiBusy) { if (how === 'quick') ankiSoon(3000); return; } ankiBusy = true; clearTimeout(ankiLater); const quietly = how !== 'full' && !asked; if (!quietly) showAnki('Exchanging with Anki…'); const began = Date.now(); let changed = false; ankiDirty = false;
   try {
+    if (!await findLaptop(A, how !== 'look')) { if (how !== 'look') throw Error(NO_LAPTOP); showAnki(''); return; } if (!quietly) showAnki('Exchanging with Anki…');
     const list = JSON.parse(atob(await anki('retrieveMediaFile', { filename: '_revise-ids.json' }) || 'bnVsbA==')); if (!isObject(list) || list.v !== 1 || !isObject(list.ids) || !isText(list.top) || /["\\]/.test(list.top)) throw Error('The list of cards is missing in Anki.'); TOP = list.top;
-    let cloud = true; try { await anki('sync'); } catch (e) { if (!e.message.startsWith('Anki:')) throw e; cloud = false; }       // brings what was done in AnkiDroid
+    let cloud = how === 'full'; if (cloud) try { await anki('sync'); } catch (e) { if (!e.message.startsWith('Anki:')) throw e; cloud = false; }       // brings what was done in AnkiDroid
     const own = await ankiTexts(A); if (own.n) changed = true;
     const kinds = kindsOf(), idOf = new Map([...Object.entries(list.ids).filter(([g]) => kinds.has(g)), ...[...own.ids].filter(([g]) => mine.has(g) && !gone.has(g))]); idOf.forEach((c, g) => { if (own.ids.has(g)) kinds.set(g, mine.get(g).k || 'f'); }); const guidOf = new Map([...idOf].map(([g, c]) => [c, g])), today = dayOf(Date.now()) - dayOf(list.crt * 1000), find = q => anki('findCards', { query: q }), deck = n => `"deck:${TOP}::${n}"`;
     const [facts, rest, quiz] = [await find(`${deck('2 Fact Cards')} -is:suspended`), await find(`"deck:${TOP}" (-is:new or -flag:0)`), await find(`(${deck('1 Section Questions')} or ${deck('3 Image Quiz')} or ${deck('4 Lookalikes')}) is:suspended is:new`)];
@@ -92,6 +114,7 @@ async function ankiSync(asked = false) {
       if (!idOf.has(g) || gone.has(g)) continue; const [a0 = '', r0 = ''] = snap[g] || [], c = now.get(g), a = c && !(c.scheduling?.type === 'new' && c.scheduling.queue === 'suspended' && kinds.get(g) === 'f' && !c.flags) ? ankiSig(c) : '', r = reviseSig(states.get(g)), theirs = a !== a0, ours = r !== r0 || answers.has(g);
       if (ours && (!theirs || answers.has(g) || own.added.has(g) || (states.get(g)?.m || 0) >= (c?.modifiedAt ? Date.parse(c.modifiedAt) : 0))) push.push(g); else if (theirs) pull.push(g);
     }
+    const was = new Map([...push, ...pull].map(g => [g, states.get(g)])), sentAnswers = answers.size;
     // Revise -> Anki
     const on = [], off = [], reset = [], flags = {}, move = { p: [], l: [] }, plan = new Map(), stop = [];
     for (const g of push) {
@@ -103,45 +126,56 @@ async function ankiSync(asked = false) {
       const f = s.flag || 0; if (f !== (c?.flags || 0) && !(c?.flags > 4 && !f)) (flags[f] ||= []).push(id);
     }
     if (on.length) await anki('unsuspend', { cards: on }); for (const k of ['p', 'l']) if (move[k].length) await anki('changeDeck', { cards: move[k], deck: wrongDeck(k) }); if (reset.length) await anki('forgetCards', { cards: reset });
-    const inOrder = fresh.filter(x => push.includes(x[1])), given = Date.now(); for (let i = 0; i < inOrder.length; i += 50) { const part = inOrder.slice(i, i + 50), r = await anki('answerCards', { answers: part.map(x => ({ cardId: idOf.get(x[1]), ease: x[2] })) }); part.forEach((x, j) => { if (r[j]) done.add(x[0]); }); A.seen = [...done]; await save('meta', meta, 'anki', A); }       // saved after every piece, so an answer is never given twice
+    const inOrder = fresh.filter(x => push.includes(x[1])), accepted = new Map(Object.entries(A.owed || {})); for (let i = 0; i < inOrder.length; i += 50) { const part = inOrder.slice(i, i + 50), r = await anki('answerCards', { answers: part.map(x => ({ cardId: idOf.get(x[1]), ease: x[2] })) }); part.forEach((x, j) => { if (r[j]) { done.add(x[0]); accepted.set(x[1], (accepted.get(x[1]) || 0) + 1); } }); A.seen = [...done]; A.owed = Object.fromEntries(accepted); await save('meta', meta, 'anki', A); }       // saved after every piece, so an answer is never given or counted twice, even if the phone closes the app now
     for (const [d, ids] of plan) await anki('setDueDate', { cards: ids, days: d }); for (const [f, ids] of Object.entries(flags)) for (const id of ids) await anki('setSpecificValueOfCard', { card: id, keys: ['flags'], newValues: [+f] }); const end = [...off, ...stop]; if (end.length) await anki('suspend', { cards: end });
     // Anki -> Revise: what changed there, and Anki's plan for what was just answered
     const after = await ankiCards([...new Set([...push, ...pull])].filter(g => now.get(g)?.scheduling || push.includes(g)).map(g => idOf.get(g))), back = new Set([...pull, ...answers.keys()].filter(g => idOf.has(g) && !gone.has(g))), seen = {}; const ask2 = [...back].filter(g => after.get(idOf.get(g))?.scheduling.type !== 'new').map(g => idOf.get(g)); for (let i = 0; i < ask2.length; i += 200) Object.assign(seen, await anki('getReviewsOfCards', { cards: ask2.slice(i, i + 200) }));
     const next = { ...snap }, put = [];
     for (const g of new Set([...push, ...pull])) {
-      const c = after.get(idOf.get(g)), k = kinds.get(g); if (back.has(g)) { const rows = seen[idOf.get(g)] || [], st = c ? fromAnki(c, k, rows, today, states.get(g)) : now.get(g)?.solved ? { done: states.get(g)?.done || Date.now() } : {}; put.push(setState(g, Object.keys(st).length ? st : undefined)); changed = true;
-        for (const r of rows) if (r.ease > 0 && r.type < 3 && !done.has(r.id)) { done.add(r.id); if (r.id < given || !answers.has(g)) { const e = [r.id, g, r.ease, r.type === 1 ? 1 : 0, Math.min(60000, r.time), Math.max(0, r.lastIvl)]; if (!log.some(x => x[0] === r.id)) { log.push(e); put.push(save('log', new Map(), r.id, e)); } } } }
+      const rows = (seen[idOf.get(g)] || []).filter(r => r.ease > 0 && r.type < 3 && !done.has(r.id)).sort((x, y) => x.id - y.id); if (accepted.has(g) && seen[idOf.get(g)]) { rows.splice(-accepted.get(g)).forEach(r => done.add(r.id)); accepted.delete(g); }       // the newest ones are those just given; the clocks of the two devices may differ
+      if (states.get(g) !== was.get(g)) { ankiDirty = true; continue; }       // studied on meanwhile: the newer state goes with the next exchange
+      const c = after.get(idOf.get(g)), k = kinds.get(g); if (back.has(g)) { const st = c ? fromAnki(c, k, seen[idOf.get(g)] || [], today, states.get(g)) : now.get(g)?.solved ? { done: states.get(g)?.done || Date.now() } : {}; put.push(setState(g, Object.keys(st).length ? st : undefined, true)); changed = true;
+        for (const r of rows) { done.add(r.id); const e = [r.id, g, r.ease, r.type === 1 ? 1 : 0, Math.min(60000, r.time), Math.max(0, r.lastIvl)]; if (!log.some(x => x[0] === r.id)) { log.push(e); put.push(save('log', new Map(), r.id, e)); } } }
       const a = c ? (c.scheduling.type === 'new' && c.scheduling.queue === 'suspended' ? (k === 'f' ? (c.flags ? ankiSig(c) : '') : c.flags ? ankiSig(c) : 'solved') : k !== 'f' && c.scheduling.type === 'new' && !c.flags && !c.deck.name.startsWith(`${TOP}::2 `) ? '' : ankiSig(c)) : now.get(g)?.solved ? 'solved' : '', r = reviseSig(states.get(g)); if (a || r) next[g] = [a, r]; else delete next[g];
     }
-    log.sort((x, y) => x[0] - y[0]); await Promise.all(put); if (cloud && (push.length || own.n || !A.at)) await anki('sync').catch(() => {});
-    Object.assign(A, { snap: next, seen: [...done], at: Date.now(), sent: push.length, got: pull.length }); await save('meta', meta, 'anki', A); showAnki(''); if (asked) toast(`Anki: ${plural(push.length, 'card')} sent, ${plural(pull.length, 'card')} received${own.n ? `, ${plural(own.n, 'new or changed card')}` : ''}${cloud ? '' : '. Anki could not sync with your account.'}`);
-  } catch (e) { showAnki(e.message); if (asked) toast(e.message); } finally { ankiBusy = false; }
+    log.sort((x, y) => x[0] - y[0]); await Promise.all(put); if (cloud && (push.length || own.n || !A.at)) await anki('sync').catch(() => {}); ankiDown = 0;
+    Object.assign(A, { snap: next, seen: [...done], owed: Object.fromEntries(accepted), at: Date.now(), sent: push.length, got: pull.length }); if (push.length + pull.length + own.n) A.hist = [[Date.now(), push.length, pull.length, own.n, fresh.length], ...(A.hist || [])].slice(0, 12); await save('meta', meta, 'anki', A); showAnki(''); if (asked) toast(`Anki: ${plural(push.length, 'card')} sent, ${plural(pull.length, 'card')} received${own.n ? `, ${plural(own.n, 'new or changed card')}` : ''}${cloud || how !== 'full' ? '' : '. Anki could not sync with your account.'}`);
+  } catch (e) { ankiDown = Date.now(); ankiDirty ||= how !== 'look'; showAnki(quietly && e.message === NO_LAPTOP ? '' : e.message); if (asked) toast(e.message); } finally { ankiBusy = false; if (ankiDirty && !document.hidden) ankiSoon(ankiDown ? 120000 : 15000); }
+  if (route().page === 'anki' && !document.activeElement?.matches('input')) { const y = scrollY; render(); scrollTo(0, y); }
   if (changed && !STUDY.includes(route().page) && !['new', 'edit', 'find', 'set', 'pic', 'del'].includes(route().page)) { const y = scrollY; render(); scrollTo(0, y); }
 }
 const ankiLine = () => { const A = meta.get('anki'); return !native || !A ? '' : `<span class="anki-line sync-line" role="status">${ankiNote ? esc(ankiNote) : A.at ? `Anki: exchanged ${ago(A.at)}` : 'Anki: not exchanged yet'}</span>`; };
 function showAnki(note) { ankiNote = note; document.querySelectorAll('.anki-line').forEach(x => { x.outerHTML = ankiLine(); }); }
 // what the user types -> full address; only the own network or Tailscale
 function laptopAddress(t) {
-  t = t.trim().replace(/\/+$/, ''); if (/^https:\/\/[\w.-]+\.ts\.net(:\d+)?$/.test(t)) return t;
+  t = t.trim().replace(/\/+$/, ''); const far = /^(?:https:\/\/)?([\w-]+(?:\.[\w-]+)*\.ts\.net)(?::\d+)?$/i.exec(t); if (far) return `https://${far[1].toLowerCase()}:8444`;
   const m = /^(?:http:\/\/)?(\d{1,3}(?:\.\d{1,3}){3})(:\d{2,5})?$/.exec(t); return m && m[1].split('.').every(n => +n < 256) && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(m[1]) ? `http://${m[1]}${m[2] || ':8765'}` : null;
 }
+const BAD_ADDRESS = 'The address looks like laptop.name.ts.net or 192.168.1.20.', ankiField = v => `<label class="field">Address of your laptop<input type="text" id="k-a" value="${esc(v)}" placeholder="laptop.name.ts.net" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label>`, bare = a => (a || '').replace(/^https?:\/\/|:(8765|8444)$/g, '');
+function ankiWaiting(A) { const done = new Set(A.seen || []), from = A.at || 0; return new Set([...log.filter(x => x[0] > from && !done.has(x[0])).map(x => x[1]), ...[...states].filter(([, s]) => (s.m || 0) > from).map(x => x[0])]).size; }
 function ankiPage() {
   const A = meta.get('anki'); if (!native) return up('#/set', 'Settings') + title('Anki on my laptop', 'This works only in the Android app.');
-  return up('#/set', 'Settings') + title('Anki on my laptop', 'Exchanges progress with Anki, which syncs with AnkiWeb and AnkiDroid.') + (A ? `<section class="step"><h2>Connected</h2><p>${esc(A.address)}</p><p>${ankiLine()}</p><button class="wide go" data-do="ankiNow">Exchange now</button><button class="wide" data-do="ankiOff">Disconnect</button></section>
-    <h2>New address?</h2><p class="soft">In another network the laptop gets another address.</p><label class="field">Address<input type="text" id="k-a" value="${esc(A.address.replace(/^http:\/\/|:8765$/g, ''))}" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label><button class="wide" data-do="ankiMove">Use this address</button>
-    <h2>Good to know</h2><p>The laptop must be on, with Anki open and no review running, in the same network as the phone. Your phone’s hotspot is the safest: others in a shared Wi-Fi could read what is sent. Revise tries it when you open the app. Anki plans the next dates, so they can differ a little from what the button said.</p><p>Exchange at least once a day: Anki counts an answer on the day it receives it.</p>`
-    : `<label class="field">Address<input type="text" id="k-a" placeholder="192.168.1.20" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false"></label><label class="field">Key<input type="password" id="k-k" autocomplete="off"></label><button class="wide go" data-do="ankiOn">Connect</button><p class="soft">You get both from the laptop.</p>`);
+  const head = up('#/set', 'Settings') + title('Anki on my laptop', 'Exchanges progress and cards with Anki, which syncs with AnkiWeb and AnkiDroid.');
+  if (!A) return head + ankiField(bare(localStorage.updateFrom).replace(/:\d+$/, '')) + '<label class="field">Key<input type="password" id="k-k" autocomplete="off"></label><button class="wide go" data-do="ankiOn">Connect</button><p class="soft">You get both from the laptop.</p>';
+  const n = ankiWaiting(A), when = t => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), line = ([t, sent, got, cards, ans]) => `<div class="set"><span>${when(t)}</span><small>${[ans && plural(ans, 'answer') + ' sent', sent && plural(sent, 'card') + ' to Anki', got && plural(got, 'card') + ' from Anki', cards && plural(cards, 'new or changed card')].filter(Boolean).join(' · ')}</small></div>`;
+  return head + `<section class="step"><h2>${A.way ? `Connected through ${A.way}` : 'Connected'}</h2><p>${ankiLine()}</p><p>${n ? `${plural(n, 'card')} waiting to be sent.` : 'Everything is in Anki.'}</p><button class="wide go" data-do="ankiNow">Exchange now</button></section>
+    ${A.hist?.length ? `<h2>Last exchanges</h2><div class="list sets">${A.hist.slice(0, 6).map(line).join('')}</div>` : ''}
+    <h2>How it works</h2><p>Revise sends your answers in the short pauses while you study and when you leave it, and fetches what you did in Anki when you open it. Through Tailscale it works from anywhere, and the laptop opens Anki by itself. Without Tailscale both must be in the same network and Anki open.</p><p>Anki plans the next dates, so they can differ a little from what the button said.</p>
+    <h2>Address</h2>${ankiField(bare(A.address))}<button class="wide" data-do="ankiMove">Use this address</button><button class="wide" data-do="ankiOff">Disconnect</button>`;
 }
 Object.assign(ACTIONS, {
   ankiNow: () => ankiSync(true),
   async ankiOn(b) {
-    const address = laptopAddress(document.getElementById('k-a').value), k = document.getElementById('k-k').value.trim(); if (!address) return toast('The address has four numbers, like 192.168.1.20.'); if (!k) return toast('Please write the key.');
-    b.disabled = true; meta.set('anki', { address, key: k }); try { await anki('version'); await save('meta', meta, 'anki', meta.get('anki')); render(); await ankiSync(true); render(); } catch (e) { meta.delete('anki'); b.disabled = false; toast(e.message); }
+    const address = laptopAddress(document.getElementById('k-a').value), k = document.getElementById('k-k').value.trim(); if (!address) return toast(BAD_ADDRESS); if (!k) return toast('Please write the key.');
+    const A = { address, key: k }; b.disabled = true; meta.set('anki', A); try { await findLaptop(A, true); await save('meta', meta, 'anki', A); render(); await ankiSync(true); render(); } catch (e) { meta.delete('anki'); ankiNote = ''; b.disabled = false; toast(e.message); }
   },
-  async ankiMove() { const address = laptopAddress(document.getElementById('k-a').value); if (!address) return toast('The address has four numbers, like 192.168.1.20.'); await save('meta', meta, 'anki', { ...meta.get('anki'), address }); await ankiSync(true); render(); },
-  async ankiOff() { if (!confirm('Disconnect from Anki? Nothing is deleted on either side.')) return; await save('meta', meta, 'anki'); ankiNote = ''; render(); },
+  async ankiMove() { const address = laptopAddress(document.getElementById('k-a').value); if (!address) return toast(BAD_ADDRESS); await save('meta', meta, 'anki', { ...meta.get('anki'), address, lan: [] }); await ankiSync(true); render(); },
+  async ankiOff() { if (!confirm('Disconnect from Anki? Nothing is deleted on either side.')) return; clearTimeout(ankiLater); await save('meta', meta, 'anki'); ankiNote = ''; render(); },
 });
-if (native) document.addEventListener('visibilitychange', () => { const A = meta.get('anki'); if (A && !document.hidden && Date.now() - (A.at || 0) > 600000) ankiSync(); });
+if (native) {
+  document.addEventListener('visibilitychange', () => { const A = meta.get('anki'); if (!A) return; if (document.hidden) { if (ankiDirty) ankiSync(false, 'quick'); } else if (Date.now() - (A.at || 0) > 600000) ankiSync(); else if (Date.now() - (A.at || 0) > 60000) ankiSync(false, 'look'); });
+  setInterval(() => { const A = meta.get('anki'); if (A && !document.hidden && !STUDY.includes(route().page) && Date.now() - Math.max(A.at || 0, ankiDown) > 180000) ankiSync(false, 'look'); }, 60000);       // what is done in Anki meanwhile
+}
 
 // Android's back button: close a menu, else go up one page; 0 = leave the app
 function phoneBack() {
