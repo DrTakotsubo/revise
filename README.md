@@ -8,7 +8,7 @@ The app is empty. You load your own card files into it, and they stay on your de
 
 ## Install
 
-- **Android app:** download `Revise.apk` from the [latest release](https://github.com/DrTakotsubo/revise/releases/latest) and tap it. Android asks once whether your browser may install apps. It adds a home screen widget and the link to Anki on a laptop. For a new version, download it again and install it over the old one: your cards and progress stay.
+- **Android app:** download `Revise.apk` from the [latest release](https://github.com/DrTakotsubo/revise/releases/latest) and tap it. Android asks once whether your browser may install apps. It adds a home screen widget and the link to Anki on a laptop. It finds new versions here by itself and installs them after you allow it once (Settings > App updates). Your cards and progress stay.
 - **Android without the app file:** open the link in Chrome, tap ⋮, then **Add to Home screen**.
 - **iPhone:** open the link in Safari, tap Share, then **Add to Home Screen**. Do this before you load cards, and always open the app from the home screen.
 - **Laptop:** just open the link.
