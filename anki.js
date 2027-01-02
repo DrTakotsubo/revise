@@ -198,8 +198,9 @@ function phoneBack() {
   const d = document.querySelector('dialog[open]'), up_ = $app.querySelector('[data-back], a.btn.plain[href^="#/"]'); if (d) { d.close(); return 1; } if (up_) { up_.click(); return 1; } if (route().page) { location.hash = '#/'; return 1; } return 0;
 }
 // Android widget: the app keeps the numbers of the last visit
-let widgetLater; function phoneWidget() { clearTimeout(widgetLater); widgetLater = setTimeout(() => { if (db) native.widget(JSON.stringify(widgetData())); }, 400); }
-if (native) { window.addEventListener('hashchange', phoneWidget); document.addEventListener('visibilitychange', () => { if (document.hidden && db) native.widget(JSON.stringify(widgetData())); }); }
+const nativeWidget = () => native.widget(JSON.stringify({ ...widgetData(), cards: widgetCards() }));
+let widgetLater; function phoneWidget() { clearTimeout(widgetLater); widgetLater = setTimeout(() => { if (db) nativeWidget(); }, 400); }
+if (native) { window.addEventListener('hashchange', phoneWidget); document.addEventListener('visibilitychange', () => { if (document.hidden && db) nativeWidget(); }); }
 
 openDb().then(() => { if (meta.has('font:own')) useFont(meta.get('font:own')).catch(() => {}); if (!meta.has('setV')) save('meta', meta, 'setV', nowSet()); render(); opened_(); sync(); if (native) { phoneWidget(); ankiSync(); updateCheck(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; }).finally(splashOff);
 // the logo stays at least a second, then fades into the page

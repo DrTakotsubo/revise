@@ -1,6 +1,11 @@
 'use strict';
 const native = window.ReviseApp;       // inside the Android app: what the phone can do for the pages (android/…/Main.java)
 // Every setting once: its panel, kind, default and limits. The panels, the saved values and a loaded backup all use this list.
+// The app icon belongs to this device and is not shared. The logo at the start and the browser tab show it too.
+const ICON_NAMES = { clay: 'Clay', night: 'Night', forest: 'Forest', rose: 'Rose', ink: 'Ink', pulse: 'Pulse', web: 'Web', core: 'Core', quest: 'Quest', street: 'Street', wall: 'Wall' };
+const appIcon = () => Object.hasOwn(ICON_NAMES, localStorage.icon || '') ? localStorage.icon : 'clay', iconFile = k => k === 'clay' ? 'icon-192.png' : `icon-${k}.png`;
+function showIcon() { document.querySelectorAll('link[rel$=icon]').forEach(l => { l.href = iconFile(appIcon()); }); const i = document.querySelector('#splash img'); if (i) i.src = iconFile(appIcon()); }
+try { showIcon(); } catch { /* storage is blocked: the standard icon stays */ }
 const PANELS = {
   look: ['Look', 'Themes, your own pictures for every part, text size, light or dark'], reviews: ['Daily reviews', 'How many cards a day and in which order'],
   spacing: ['Spacing', 'When cards come back: FSRS, steps, longest wait'], hard: ['Difficult cards', 'What happens to cards you keep forgetting'],
