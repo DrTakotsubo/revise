@@ -38,7 +38,7 @@ function letGo(e) {
 $app.addEventListener('touchend', letGo); $app.addEventListener('touchcancel', letGo);
 
 // ---------- after a page is drawn ----------
-let pageBefore = '', depthBefore = 0, meterBefore = null; const depth = { '': 0, subjects: 0, find: 0, progress: 0, set: 0, s: 1, c: 2, stats: 1, custom: 1, new: 1, edit: 2, pics: 2, pic: 3, help: 1, del: 2, reset: 3, sync: 1, anki: 1, update: 1, feedback: 1, widget: 1 };
+let pageBefore = '', depthBefore = 0, meterBefore = null; const depth = { '': 0, subjects: 0, find: 0, progress: 0, set: 0, s: 1, c: 2, stats: 1, custom: 1, catch: 1, new: 1, edit: 2, pics: 2, pic: 3, help: 1, del: 2, reset: 3, sync: 1, anki: 1, update: 1, feedback: 1, widget: 1 };
 function countUp(el) {
   const n = +el.textContent; if (!moving() || !(n > 1 && n < 10000)) return; const t0 = performance.now(), ms = Math.min(900, 300 + n * 8);
   (function step(t) { if (!el.isConnected) return; const k = Math.min(1, (t - t0) / ms); el.textContent = Math.round(n * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(step); })(t0); setTimeout(() => { el.textContent = n; }, ms + 200);

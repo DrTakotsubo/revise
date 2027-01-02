@@ -340,3 +340,5 @@ html[data-theme=titan][data-menu] #app[data-page=set] .list{border:2px solid #7a
 .icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(5rem,1fr));gap:.6rem}html[data-theme] .icons button{flex-direction:column;gap:.35rem;padding:.55rem .2rem;border:2px solid transparent;border-radius:26px;background:none;box-shadow:none;color:inherit;font-size:.82rem;text-transform:none;letter-spacing:0}.icons img{width:3.9rem;height:3.9rem;border-radius:1.25rem;box-shadow:var(--shadow)}html[data-theme] .icons [aria-checked=true]{border-color:var(--go);background:var(--tint)}
 html[data-theme] nav{border-radius:99px}
 @media(max-width:350px){html[data-theme] .hi h1{font-size:1.35rem}}
+.round{display:inline-block;white-space:nowrap;padding:0 .55em;border-radius:99px;background:var(--tint);color:var(--ink);font-size:.85rem}.rounds h2{margin-top:0}
+@media(max-width:350px){html[data-theme=city][data-menu] nav a{font-size:.6rem}}

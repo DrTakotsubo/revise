@@ -1,6 +1,6 @@
 'use strict';
 // Automatic sync through a private GitHub project of the user: one packed file with the progress, and a folder with the user's own card pictures.
-const API = 'https://api.github.com', FILE = 'revise-progress.json.gz', STUDY_SETTINGS = Object.keys(SETTINGS).filter(k => ['reviews', 'spacing', 'hard'].includes(SETTINGS[k].p));
+const API = 'https://api.github.com', FILE = 'revise-progress.json.gz', STUDY_SETTINGS = Object.keys(SETTINGS).filter(k => ['reviews', 'spacing', 'hard', 'catch'].includes(SETTINGS[k].p));
 let syncing = false, syncNote = '', later;
 
 async function github(path, options = {}, want = 'json') {

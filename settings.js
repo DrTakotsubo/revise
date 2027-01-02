@@ -71,6 +71,7 @@ const SETTINGS = {
   tMenu: { p: 'titan', t: 'on', d: true, n: 'Menus in leather and dark green' },
   tQuote: { p: 'titan', t: 'on', d: true, n: '“If you don’t fight, you can’t win!” when I start' },
   tWords: { p: 'titan', t: 'on', d: true, n: 'Expeditions and titans instead of chapters and reviews' },
+  catch: { p: 'catch', t: 'text', d: '', most: 12, n: 'Catch-up plan' },       // 'day it ends' and 'p' if new cards pause; chosen on the page Catch-up plan
   backupDays: { p: 'data', t: 'num', d: 7, min: 0, max: 365, u: 'days', n: 'Remind me to back up after', h: '0 turns this off.' },
 };
 function goodSetting(k, v) {       // the value if it is allowed, else undefined
