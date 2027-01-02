@@ -197,16 +197,18 @@ async function giveFile(file) {        // the phone's share window, else a downl
   if (!shared) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   return true;
 }
-async function backup() {
+async function backupFile() {
   const pics = await ownPics(), now = Date.now(), d = new Date(now), name = `revise-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
-  const file = new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states), mine: Object.fromEntries(mine), log, settings: set, gone: [...gone], pics })], name, { type: 'text/plain' });   // .txt: Android does not share .json
-  if (!await giveFile(file)) return;
-  await save('meta', meta, 'backup', now); render();
+  return new File([JSON.stringify({ kind: 'backup', v: 1, at: now, states: Object.fromEntries(states), mine: Object.fromEntries(mine), log, settings: set, gone: [...gone], pics })], name, { type: 'text/plain' });   // .txt: Android does not share .json
+}
+async function backup() {
+  if (!await giveFile(await backupFile())) return;
+  await save('meta', meta, 'backup', Date.now()); save('meta', meta, 'weeklyAsk'); render();
 }
 
 // ---------- what is due ----------
 const inReviews = s => s?.on !== undefined, isSolved = s => !!s && (s.on !== undefined || s.done !== undefined), subjectOf = g => cards.get(g)?.[2];
-const resting = (s, today) => s.susp || s.bury === today;      // suspended, or hidden until tomorrow
+const resting = (s, today) => s.susp || s.bury === today || s.later === today;      // suspended, hidden until tomorrow, or saved for later
 const flagOnly = s => s?.flag ? { flag: s.flag } : undefined;
 function answersOn(day) { const out = []; for (let i = log.length - 1; i >= 0 && dayOf(log[i][0]) >= day; i--) if (dayOf(log[i][0]) === day) out.push(log[i]); return out; }
 // The catch-up plan: overdue cards are spread over the days that are left. Only how many are shown a day changes, never a card's date, so Anki and FSRS stay right.
@@ -216,18 +218,20 @@ function catchShare(c, today, reviews, did) {       // today's number of repeats
   return q.n;
 }
 function due(now = Date.now(), only) {
-  const today = dayOf(now), out = { soon: [], wait: [], reviews: [], fresh: [], started: 0 }, extra = meta.get('extra');
+  const today = dayOf(now), out = { soon: [], wait: [], reviews: [], fresh: [], started: 0, early: 0 }, D = dutyOf(today), extra = meta.get('extra');
+  let all = 0;       // repeats of all subjects
   for (const [g, s] of states) {
     if (!inReviews(s)) continue;
     if (s.first === today) out.started++;
-    if (!cards.has(g) || resting(s, today) || only && subjectOf(g) !== only) continue;
+    if (!cards.has(g) || resting(s, today)) continue; if (s.step === -1 && s.due <= today) all++; if (only && subjectOf(g) !== only) continue;
     if (s.first === undefined) out.fresh.push(g);
     else if (s.step >= 0) (s.due <= now ? out.soon : out.wait).push(g);
     else if (s.due <= today) out.reviews.push(g);
   }
-  const plan = catching(today), did = plan || set.maxDay < 9999 ? answersOn(today).filter(x => x[3] === 1).length : 0; out.late = out.reviews.filter(g => states.get(g).due < today).length; out.pause = !!plan?.pause && (!!only || out.late > 0);
-  out.left = Math.min(out.fresh.length, Math.max(0, (out.pause ? 0 : set.newDay) + (extra?.day === today ? extra.n : 0) - out.started));
-  out.repeat = Math.min(out.reviews.length, Math.max(0, Math.min(set.maxDay, plan ? only ? (due(now), meta.get('catchDay').n) : catchShare(plan, today, out.reviews, did) : Infinity) - did));
+  const plan = catching(today), did = plan || D?.now || set.maxDay < 9999 ? answersOn(today).filter(x => x[3] === 1).length : 0; out.late = out.reviews.filter(g => states.get(g).due < today).length; out.pause = !!plan?.pause && (!!only || out.late > 0);
+  out.left = Math.min(out.fresh.length, Math.max(0, (out.pause || D?.now ? 0 : set.newDay) + (extra?.day === today ? extra.n : 0) - out.started));
+  out.repeat = Math.min(out.reviews.length, Math.max(0, Math.min(set.maxDay, plan ? only ? (due(now), meta.get('catchDay').n) : catchShare(plan, today, out.reviews, did) : Infinity, D?.now ? dutyLimit(D, did + all) : Infinity) - did));
+  if (D?.in) { const early = dutyEarly(D, today).filter(g => { const s = states.get(g); return inReviews(s) && cards.has(g) && s.step === -1 && s.last < today && s.due > today && !resting(s, today) && (!only || subjectOf(g) === only); }); out.early = early.length; out.repeat += early.length; out.reviews.push(...early); }
   out.n = out.soon.length + out.wait.length + out.repeat + out.left;
   return out;
 }
@@ -236,7 +240,7 @@ function nextCard(only) {
   const now = Date.now(), today = dayOf(now), q = due(now, only);
   if (q.soon.length) return best(q.soon, s => s.due);
   const fresh = () => set.newOrder === 'random' ? pickOne(q.fresh) : best(q.fresh, s => set.newOrder === 'oldest' ? s.on : -s.on);
-  const repeat = () => ({ random: () => pickOne(q.reviews), due: () => best(q.reviews, s => s.due), hard: () => best(q.reviews, s => -s.d), risk: () => best(q.reviews, s => recall(s.s, today - s.last)) })[catching(today) ? 'risk' : set.revOrder]();
+  const repeat = () => ({ random: () => pickOne(q.reviews), due: () => best(q.reviews, s => s.due), hard: () => best(q.reviews, s => -s.d), risk: () => best(q.reviews, s => recall(s.s, today - s.last)) })[catching(today) || dutyOf(today)?.now ? 'risk' : set.revOrder]();
   if (q.repeat && q.left) return (set.mix === 'mix' ? Math.random() * (q.repeat + q.left) < q.left : set.mix === 'before') ? fresh() : repeat();
   if (q.repeat) return repeat(); if (q.left) return fresh();
   const ahead = q.wait.filter(g => states.get(g).due <= now + set.ahead * MIN);
@@ -390,14 +394,14 @@ function home() {
   const hour = new Date().getHours(), did = doneToday(), hello = hour >= 4 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
   const extra = [...packs.values()].flatMap(p => { const k = key(p.subject), i = (p.pics || []).findIndex(c => solved(c.q) < c.q.length); return [i >= 0 && ['Picture quiz', p.subject, `#/p/${k}/${i}`], solved(p.looks) < p.looks.length && ['Lookalikes', p.subject, `#/l/${k}`]].filter(Boolean); });
   return `<div class="hi"><div><h1>${hello}${set.name ? `, ${esc(set.name)}` : ''}</h1><p class="soft">${did ? `You’ve done ${plural(did, 'card')} today.` : 'Ready when you are.'}</p>${fx('Cash') ? counter() : ''}<a class="pick" href="#/set/look">Theme: ${THEMES[theme][0]}</a>${syncButton()}${syncLine()}${ankiLine()}</div>${buddy(n ? 'hello' : did ? 'happy' : 'sleepy')}</div>
-    <section class="today ${n ? '' : 'none'} ${n && (artKeys('scene').length || art.has(slotKey('today'))) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? say('card', 'job', 'titan') : say('cards', 'jobs', 'titans')} ${say('to review', 'to do', 'to face')}</div><p>${parts}</p><a class="btn" href="#/r">${say('Start reviews', 'Start the jobs', 'Move out')} <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
-    ${catchLine(q)}${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${q.pause ? 'paused until you have caught up' : set.newDay + ' new a day'}.</p>` : ''}
+    <section class="today ${n ? '' : 'none'} ${n && (artKeys('scene').length || art.has(slotKey('today'))) ? 'photo' : ''}">${n ? scene() : ''}${n ? `<div><b class="big num">${n}</b>${n === 1 ? say('card', 'job', 'titan') : say('cards', 'jobs', 'titans')} ${say('to review', 'to do', 'to face')}</div><p>${parts}${minutes(n) ? `<br>${minutes(n)}` : ''}</p><a class="btn" href="#/r">${say('Start reviews', 'Start the jobs', 'Move out')} <kbd>R</kbd></a>` : `<b>No reviews left today</b><p>${[...states.values()].some(inReviews) ? 'The next ones come back on the day they are due.' : 'Solve section questions and tap what you missed. Those facts come back here.'}</p>`}</section>
+    ${laterLine()}${dutyLine(q)}${catchLine(q)}${topLine(q)}${more ? `<p class="soft">${more} more missed ${more === 1 ? 'card waits' : 'cards wait'} for the coming days, ${dutyOf(today_())?.now ? 'paused on duty' : q.pause ? 'paused until you have caught up' : set.newDay + ' new a day'}.</p>` : ''}
     <div class="pair"><a class="btn" href="#/custom">Custom study</a><a class="btn" href="#/new">Add a card</a></div>
     ${r ? `<h2>${say('Continue solving', 'Your mission', 'Your expedition')}</h2><div class="list film">${row(`#/q/${key(r[0].subject)}/${r[1]}`, r[0].chapters[r[1]].name, solved(r[0].chapters[r[1]].q), r[0].chapters[r[1]].q.length, esc(r[0].subject), r[0].subject)}</div>` : ''}
     ${set.heat ? `<h2>My days</h2>${heatmap()}` : ''}
     ${states.size < 20 ? `<h2>New here?</h2>${helpLink()}` : ''}
     ${extra.length ? `<h2>For a change</h2><div class="tiles">${extra.slice(0, 4).map(([t, s, h]) => `<a class="tile" ${hue(s)} href="${h}">${badge(s)}<span><b>${t}</b><small>${esc(s)}</small></span></a>`).join('')}</div>` : ''}
-    ${!link && set.backupDays && states.size > 20 && (!at || Date.now() - at > set.backupDays * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
+    ${weeklyLine()}${!link && !weeklyOn() && set.backupDays && states.size > 20 && (!at || Date.now() - at > set.backupDays * 86400000) ? `<p class="note">Your progress is only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.<br><button class="plain" style="padding-left:0" data-do="backup">Save a backup</button></p>` : ''}`;
 }
 
 const place = s => [...packs.keys()].sort().indexOf(s);       // neighbours get different pictures
@@ -429,8 +433,9 @@ function chapter(p, i) {
     [...byTopic(c)].map(([t, qs], j) => `<h2 id="t-${j}">${esc(t)} ${missedTag(missedIn(qs))}</h2><div class="list">${qs.map(q => { const on = isSolved(states.get(q[0])); return `<div class="row q">${on ? `<button class="tick on" data-do="unsolve" data-g="${q[0]}" aria-label="Solved. Mark as not solved">✓</button>` : '<span class="tick" role="img" aria-label="not solved"></span>'}<a href="#/q/${k}/${i}/${q[0]}">${q[1]}</a></div>`; }).join('')}</div>`).join('');
 }
 
+const palettes = which => Object.entries(SETTINGS.palette.o).filter(([k]) => which(k)).map(([k, n]) => `<button role="radio" aria-checked="${k === set.palette}" data-do="palette" data-k="${k}" data-theme="scrub" data-palette="${k}"><span class="dabs" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${n}</button>`).join('');
 const looks = () => `<div class="themes" role="radiogroup" aria-label="Theme">${Object.entries(THEMES).map(([t, [name, text]]) => `<button class="theme" role="radio" aria-checked="${t === theme}" data-do="theme" data-t="${t}" data-theme="${t}" data-palette="${set.palette}"><span class="shot">${scene(t)}${buddy('happy', t)}</span><span class="name"><b>${name}</b><small>${text}</small></span><span class="tick ${t === theme ? 'on' : ''}">${t === theme ? '✓' : ''}</span></button>`).join('')}</div>
-  ${theme === 'scrub' ? `<h2>Colours of Earth</h2><div class="palettes" role="radiogroup" aria-label="Colours">${Object.entries(SETTINGS.palette.o).map(([k, n]) => `<button role="radio" aria-checked="${k === set.palette}" data-do="palette" data-k="${k}" data-theme="scrub" data-palette="${k}"><span class="dabs" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${n}</button>`).join('')}</div>` : ''}
+  ${theme === 'scrub' ? `<h2>Colours of Earth</h2><div class="palettes" role="radiogroup" aria-label="Colours">${palettes(k => !k.startsWith('mono'))}</div><h2>One colour</h2><div class="palettes" role="radiogroup" aria-label="One colour">${palettes(k => k.startsWith('mono'))}</div>` : ''}
   ${FX[theme] ? `<a class="btn wide" href="#/set/${theme}">Turn effects on or off</a>` : ''}<a class="btn wide go" href="#/pics">Choose your own pictures for ${THEMES[theme][0]}</a>`;
 
 // ---------- search ----------
@@ -470,7 +475,7 @@ function progressPage() {
 }
 
 // ---------- solving ----------
-const top_ = (back, a, n, label) => `<header><a class="btn plain" href="${back}" data-back>‹ Close</a>${meter(a, n)}<span>${set.timer && cur ? '<span class="soft num" id="timer">0:00</span>' : ''}${past.length ? '<button class="plain" data-do="undo">Undo</button>' : ''}<span class="soft num">${label}</span>${cur && label ? `<button class="plain dots" data-do="menu" data-g="${cur}" aria-label="Card options">⋯</button>` : ''}</span></header>${cur && label ? hud() : ''}`;
+const top_ = (back, a, n, label) => `<header><a class="btn plain" href="${back}" data-back>‹ Close</a>${meter(a, n)}<span>${set.timer && cur ? '<span class="soft num" id="timer">0:00</span>' : ''}${past.length ? '<button class="plain" data-do="undo">Undo</button>' : ''}<span class="soft num">${label}</span>${cur && label ? `${/^#\/[qr]\b/.test(location.hash) ? `<button class="plain dots" data-do="later" data-g="${cur}" aria-label="Save for later"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>` : ''}<button class="plain dots" data-do="menu" data-g="${cur}" aria-label="Card options">⋯</button>` : ''}</span></header>${cur && label ? hud() : ''}`;
 const reveal = bar('<button class="go" data-do="show"><span>Show answer</span><kbd>Space</kbd></button>');
 const finishedPage = (back, h, text, extra = '') => top_(back, 1, 1, '') + slotImg('finish', 'backdrop') + confetti() + `<div class="closed end">${buddy('happy')}${fx('Passed') ? `<h1 class="passed">${fx('Passed').passed[0]}</h1><p class="respect">${fx('Passed').passed[1]}</p><p><b>${h}</b></p>` : title(h)}<p>${text}</p>${extra}${meta.get('widget') ? widgetLink('Update the iPhone widget') : ''}<a class="btn wide" href="${back}">Close</a></div>`;
 const factNote = s => !inReviews(s) ? '' : s.first === undefined ? 'Added to daily reviews' : 'Already in your reviews';
@@ -480,7 +485,8 @@ const closed = (s, where, front) => `<div class="closed" data-do="show"><div cla
 const opened = (s, where, front, back) => `<div class="sheet">${chip(s, where + flagged())}<div class="front">${front}</div><div class="back">${back}</div></div>`;
 
 function question(p, i, guid) {
-  const c = p.chapters[i], back = `#/c/${key(p.subject)}/${i}`, q = guid ? c.q.find(x => x[0] === guid) : c.q.find(x => !isSolved(states.get(x[0])));
+  const c = p.chapters[i], back = `#/c/${key(p.subject)}/${i}`, q = guid ? c.q.find(x => x[0] === guid) : c.q.find(x => !isSolved(states.get(x[0])) && !isLater(states.get(x[0])));
+  if (!q && solved(c.q) < c.q.length) { cur = null; return finishedPage(back, 'That is all for now', 'The other questions of this chapter are saved for later.', laterLine()); }
   if (!q) { cur = null; return finishedPage(back, say('Chapter finished', 'Mission finished', 'Expedition finished'), `You solved all ${c.q.length} questions of ${esc(c.name)}, and marked ${plural(missedIn(c.q), 'fact')} as missed.`, (due().left ? '<a class="btn wide go" href="#/r">Start reviews</a>' : '') + roundBox(p, i)); }
   cur = q[0];
   const facts = q[3].filter(g => cards.has(g)), n = solved(c.q), head = top_(back, n, c.q.length, `${n} / ${c.q.length}`), where = esc(topic(q));
@@ -498,7 +504,7 @@ const rateBar = (names, s, now) => bar(names.map(([n, t, c, under]) => `<button 
 function review(p) {
   const only = p?.subject, back = only ? '#/s/' + key(only) : '#/', today = dayOf(Date.now()), ok = g => { const s = states.get(g); return inReviews(s) && cards.has(g) && !resting(s, today) && (!only || subjectOf(g) === only); };
   if (!cur || !ok(cur)) cur = nextCard(only);
-  if (!cur) { const q = due(Date.now(), only), wait = q.wait.length; return finishedPage(back, say('Reviews finished', 'All jobs done', 'All titans defeated'), wait ? `${plural(wait, 'card')} will be ready again in a little while.` : catching() && q.late ? `That was today’s share. ${plural(q.late, 'overdue card')} ${q.late === 1 ? 'is' : 'are'} spread over the coming days.` : 'Nothing is left right now. Missed facts come back on the day they are due.', '<a class="btn wide" href="#/custom">Custom study</a>'); }
+  if (!cur) { const q = due(Date.now(), only), wait = q.wait.length; return finishedPage(back, say('Reviews finished', 'All jobs done', 'All titans defeated'), wait ? `${plural(wait, 'card')} will be ready again in a little while.` : dutyOf(today_())?.now && q.reviews.length ? 'That is all for a duty day. The rest waits for tomorrow.' : catching() && q.late ? `That was today’s share. ${plural(q.late, 'overdue card')} ${q.late === 1 ? 'is' : 'are'} spread over the coming days.` : 'Nothing is left right now. Missed facts come back on the day they are due.', laterLine() + '<a class="btn wide" href="#/custom">Custom study</a>'); }
   const [f, b, subj] = cards.get(cur), left = due(Date.now(), only).n, now = Date.now(), s = states.get(cur), done = new Set(answersOn(today).map(x => x[1])).size;
   return top_(back, done, done + left, `${left} left`) + (!open ? closed(subj, esc(subj), f) : opened(subj, esc(subj), f, b) +
     rateBar(set.two ? [[1, 'Again', ''], [3, 'Good', 'go']] : [[1, 'Again', ''], [2, 'Hard', ''], [3, 'Good', 'go'], [4, 'Easy', '']], s, now));
@@ -525,6 +531,8 @@ function view({ page, s, p, i, g }) {
   if (page === 'x') return cram();
   if (page === 'custom') return custom();
   if (page === 'catch') return catchPage();
+  if (page === 'duty') return dutyPage();
+  if (page === 'later') return laterPage();
   if (page === 'new' || page === 'edit') return editor(page === 'edit' ? s : null);
   if (page === 'stats') return stats();
   if (page === 'subjects') return subjects();
@@ -541,7 +549,7 @@ function render() {
   const page = view(r);
   $app.dataset.page = r.page; $app.innerHTML = page; $app.className = page.includes('class="two"') ? '' : 'solo';
   document.body.className = study ? 'study' : packs.size ? '' : 'empty';
-  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', catch: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', reset: 'subjects', widget: 'set', sync: 'set', anki: 'set', update: 'set', feedback: 'set' }[r.page] ?? r.page) : '';
+  document.getElementById('nav').innerHTML = packs.size ? tabs({ s: 'subjects', c: 'subjects', edit: 'find', new: '', custom: '', catch: '', duty: '', later: '', stats: 'progress', pics: 'set', pic: 'set', del: 'set', reset: 'subjects', widget: 'set', sync: 'set', anki: 'set', update: 'set', feedback: 'set' }[r.page] ?? r.page) : '';
   $app.querySelectorAll('.back a[href]').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
   if (r.page === 'find') found(document.getElementById('find').value);
   showPictures(); heatToday(); afterRender(study); studyExtras(study); showWall(study); soundPage(study);
@@ -579,6 +587,10 @@ async function put(v, entry) {        // answer the card on screen; the page mov
   if (session && location.hash === '#/x') session.list = session.list.filter(x => x !== g);
   if (!leaving) leaving = entry ? { 1: 'left', 2: 'down', 3: 'right', 4: 'up' }[entry[2]] : v?.done ? 'right' : 'left'; flyOut(); cur = null; open = false; render(); scrollTo(0, 0); await Promise.all(done);
 }
+function rated(g, s, n, now) {       // the state after an answer; a card forgotten too often is taken out or flagged
+  const v = answer(s, n, now, chance(g, s)); if (!(set.leech && v.lapses > (s.lapses || 0) && v.lapses >= set.leech && (v.lapses - set.leech) % Math.ceil(set.leech / 2) === 0)) return v;       // as Anki: again every half threshold
+  return set.leechDo === 'suspend' ? { ...v, susp: 1 } : { ...v, flag: 1 };
+}
 const ACTIONS = {
   zoom(img) {
     const d = document.createElement('dialog'), big = new Image(); big.src = img.src; big.alt = img.alt; d.className = 'zoom'; d.setAttribute('aria-label', 'Picture, tap to close'); d.append(big);
@@ -599,10 +611,7 @@ const ACTIONS = {
   rate(b) {
     const now = Math.max(Date.now(), (log.at(-1)?.[0] || 0) + 1), n = +b.dataset.n, g = cur, s = states.get(g);
     if (session && !session.save && location.hash === '#/x') return cramAnswer(n);
-    let v = answer(s, n, now, chance(g, s));
-    if (set.leech && v.lapses > (s.lapses || 0) && v.lapses >= set.leech && (v.lapses - set.leech) % Math.ceil(set.leech / 2) === 0) {       // as Anki: again every half threshold
-      v = set.leechDo === 'suspend' ? { ...v, susp: 1 } : { ...v, flag: 1 }; toast(set.leechDo === 'suspend' ? 'Difficult card: taken out of the reviews. Find it under Search.' : 'Difficult card: flagged red.');
-    }
+    const v = rated(g, s, n, now); if (v.susp || v.flag && !s.flag) toast(set.leechDo === 'suspend' ? 'Difficult card: taken out of the reviews. Find it under Search.' : 'Difficult card: flagged red.');
     return put(v, [now, g, n, s.step === -1 ? 1 : 0, Math.min(Date.now() - startedAt, 60000), s.step === -1 ? s.due - s.last : 0]);
   },
   async miss(b) {

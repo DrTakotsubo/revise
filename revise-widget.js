@@ -17,8 +17,8 @@ const data = files.fileExists(path) ? read(files.readString(path)) : null;
 // What is waiting today. Nothing was answered since the numbers were sent, so later days add up.
 function count(x, now) {
   const today = Math.floor((now.getTime() - now.getTimezoneOffset() * 60000 - x.start * 3600000) / 86400000), ago = Math.max(0, today - x.day);
-  const repeat = x.due.slice(0, ago + 1).reduce((a, b) => a + b, 0), fresh = ago ? Math.min(x.perDay, x.left + x.fresh) : x.left;
-  return { ago, repeat: repeat + x.learn, fresh, total: repeat + x.learn + fresh, run: ago > 1 ? 0 : x.run, today };
+  const repeat = x.due.slice(0, ago + 1).reduce((a, b) => a + b, 0), fresh = ago && (x.off || []).includes(today) ? 0 : ago ? Math.min(x.perDay, x.left + x.fresh) : x.left;
+  return { ago, repeat: repeat + x.learn, fresh, total: repeat + x.learn + fresh, run: Array.isArray(x.runs) ? x.runs[ago] || 0 : ago > 1 ? 0 : x.run, today };
 }
 const parts = n => [n.repeat ? n.repeat + " to repeat" : "", n.fresh ? n.fresh + " new" : ""].filter(Boolean).join(", ");
 

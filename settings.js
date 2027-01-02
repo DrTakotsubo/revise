@@ -12,11 +12,13 @@ const PANELS = {
   solving: ['While solving', 'Buttons, timer, swipes, screen'], sound: ['Sounds and music', 'Built-in sounds or your own files for each moment'], city: ['Street Missions', 'Turn each effect of this theme on or off'], titan: ['Beyond the Wall', 'Turn each effect of this theme on or off'], data: ['Cards and backup', 'Load, add, back up, delete'],
 };
 const SETTINGS = {
-  palette: { p: 'theme', t: 'pick', d: 'clay', o: { clay: 'Clay and olive', forest: 'Forest floor', desert: 'Desert dusk', coffee: 'Coffee', stone: 'River stone', harvest: 'Harvest' }, n: 'Colours of Earth' },       // chosen under the theme, not in a panel
+  palette: { p: 'theme', t: 'pick', d: 'clay', o: { clay: 'Clay and olive', forest: 'Forest floor', desert: 'Desert dusk', coffee: 'Coffee', stone: 'River stone', harvest: 'Harvest', monogrey: 'Grey', monoblue: 'Blue', monoteal: 'Teal', monogreen: 'Green', monorose: 'Rose', monoviolet: 'Violet', monosepia: 'Sepia' }, n: 'Colours of Earth' },       // chosen under the theme, not in a panel
   same: { p: 'sync', t: 'on', d: true, n: 'Same settings on all my devices', h: 'Theme, name and every setting. Off: this device keeps its own look, and only the settings for reviews and spacing are shared.' },       // shown on the sync page
   name: { p: 'look', t: 'text', d: '', most: 30, n: 'My name', h: 'Shown after the greeting on Today. Leave it empty for no name.' },
   mode: { p: 'look', t: 'pick', d: 'auto', o: { auto: 'Same as my device', light: 'Always light', dark: 'Always dark' }, n: 'Light or dark' },
   size: { p: 'look', t: 'slide', d: 100, min: 80, max: 150, step: 5, u: '%', n: 'Text size' },
+  sizeLock: { p: 'look', t: 'on', d: false, n: 'Lock the text size', h: 'The slider above stays still, so a stray touch cannot change it.' },
+  glass: { p: 'look', t: 'on', d: true, n: 'Etched glass', h: 'Boxes and the dock are slightly see-through, with a fine grain and a tint of your theme.' },
   face: { p: 'look', t: 'pick', d: 'theme', o: { theme: 'From the theme', plain: 'Plain', round: 'Rounded', serif: 'Serif', narrow: 'Narrow', mono: 'Typewriter', hand: 'Handwriting', own: 'My own font file' }, n: 'Letters in the whole app', h: 'These are fonts of your device, so they can look different on another one.' },
   font: { p: 'look', t: 'pick', d: 'theme', o: { theme: 'Same as the app', plain: 'Plain', serif: 'Serif', round: 'Rounded' }, n: 'Letters on the cards' },
   center: { p: 'look', t: 'on', d: false, n: 'Centre the question' },
@@ -24,6 +26,7 @@ const SETTINGS = {
   heat: { p: 'look', t: 'on', d: true, n: 'Show the heatmap on Today' },
   confetti: { p: 'look', t: 'on', d: true, n: 'Confetti when I finish' },
   motion: { p: 'look', t: 'on', d: true, n: 'Movement and animations' },
+  forgive: { p: 'reviews', t: 'on', d: true, n: 'Forgiving streak', h: 'One missed day in any 7 does not break your days in a row. It does not count as a day either.' },
   newDay: { p: 'reviews', t: 'num', d: 25, min: 0, max: 9999, n: 'New cards a day', h: 'Missed facts that start each day. The rest wait.' },
   maxDay: { p: 'reviews', t: 'num', d: 9999, min: 0, max: 9999, n: 'Most repeats a day', h: 'A limit makes cards pile up. Better to keep it high.' },
   mix: { p: 'reviews', t: 'pick', d: 'mix', o: { mix: 'Mixed', after: 'After the repeats', before: 'Before the repeats' }, n: 'Show new cards' },
@@ -72,6 +75,9 @@ const SETTINGS = {
   tQuote: { p: 'titan', t: 'on', d: true, n: '“If you don’t fight, you can’t win!” when I start' },
   tWords: { p: 'titan', t: 'on', d: true, n: 'Expeditions and titans instead of chapters and reviews' },
   catch: { p: 'catch', t: 'text', d: '', most: 12, n: 'Catch-up plan' },       // 'day it ends' and 'p' if new cards pause; chosen on the page Catch-up plan
+  duty: { p: 'duty', t: 'text', d: '', most: 400, n: 'Duty days' },       // numbers of days, chosen on the page Duty days
+  dutyPart: { p: 'duty', t: 'pick', d: '25', o: { 0: 'None', 25: 'A quarter', 50: 'Half' }, n: 'Repeats on a duty day' },
+  autoBackup: { p: 'data', t: 'on', d: true, n: 'Back up by itself every week', h: 'The last 4 copies stay in this browser. On a laptop a file also goes to your Downloads; on a phone or iPad, Today asks you to save it with one tap.' },       // web app only
   backupDays: { p: 'data', t: 'num', d: 7, min: 0, max: 365, u: 'days', n: 'Remind me to back up after', h: '0 turns this off.' },
 };
 function goodSetting(k, v) {       // the value if it is allowed, else undefined
@@ -92,7 +98,7 @@ function applySettings() {
   try { localStorage.settings = JSON.stringify(set); } catch { }
   configure({ retention: set.retention / 100, steps: parseSteps(set.steps), resteps: parseSteps(set.resteps), maxIvl: set.maxIvl, dayStart: set.dayStart, weights: set.weights ? parseWeights(set.weights) : null });
   const h = document.documentElement; h.style.fontSize = set.size + '%'; h.dataset.mode = isDark() ? 'dark' : 'light'; h.dataset.font = set.font; h.dataset.face = set.face; for (const k of ['Bars', 'Menu']) h.toggleAttribute('data-' + k.toLowerCase(), !!fx(k)); h.dataset.palette = set.palette;
-  for (const k of ['center', 'buddy', 'motion']) h.toggleAttribute('data-' + k, set[k]);
+  for (const k of ['center', 'buddy', 'motion', 'glass']) h.toggleAttribute('data-' + k, set[k]);
   document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = getComputedStyle(h).getPropertyValue('--bg').trim(); });
   native?.colors(getComputedStyle(h).getPropertyValue('--bg').trim(), isDark());
 }

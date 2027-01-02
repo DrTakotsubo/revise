@@ -44,6 +44,7 @@ async function cardAction(what, g, n) {
   if (what === 'edit') return go('#/edit/' + g);
   if (!on && ['bury', 'susp', 'plan', 'forget', 'drop'].includes(what)) return toast('This card is not in your daily reviews.');
   if (what === 'flag') { v = { ...s, flag: n }; if (!n) delete v.flag; if (!Object.keys(v).length) v = undefined; }
+  if (what === 'later') { if (!['q', 'r'].includes(route().page)) return; v = { ...s, later: today }; }
   if (what === 'bury') { v = { ...s, bury: today }; if (s.bury === today) delete v.bury; }
   if (what === 'susp') { v = { ...s, susp: 1 }; if (s.susp) delete v.susp; }
   if (what === 'add') v = { ...flagOnly(s), on: Date.now() };
@@ -56,11 +57,12 @@ async function cardAction(what, g, n) {
     const d = +days, { bury, susp, ...keep } = s, m = s.s ? [s.s, s.d] : [Math.max(d, 1), 5]; v = { ...keep, s: m[0], d: m[1], first: s.first ?? today, last: s.last ?? today, step: -1, re: 0, due: today + d };
   }
   past.push({ g, before: s, hash: location.hash, menu: true, list: session && [...session.list] });
-  if (session && ['bury', 'susp', 'drop', 'forget', 'plan'].includes(what)) session.list = session.list.filter(x => x !== g);
-  const done = setState(g, v), gone = ['bury', 'susp', 'plan', 'forget', 'drop'].includes(what), study = STUDY.includes(route().page);
-  if (study && gone && route().page !== 'q') { cur = null; open = false; }
+  if (session && ['bury', 'susp', 'later', 'drop', 'forget', 'plan'].includes(what)) session.list = session.list.filter(x => x !== g);
+  const done = setState(g, v), gone = ['bury', 'susp', 'later', 'plan', 'forget', 'drop'].includes(what), study = STUDY.includes(route().page);
+  if (study && gone && (what === 'later' || route().page !== 'q')) { cur = null; open = false; }
+  if (what === 'later' && route().g) { const r = route(); location.replace(`#/q/${key(r.p.subject)}/${r.i}`); }
   const y = scrollY; render(); scrollTo(0, study && gone ? 0 : y);
-  toast({ flag: n ? `${FLAGS[n]} flag` : 'Flag removed', bury: v?.bury ? 'Hidden until tomorrow' : 'Shown again', susp: v?.susp ? 'Suspended. Find it under Search.' : 'Back in the reviews', plan: v && `Comes back on ${when(v.due || 0)}`, forget: 'Starts over as a new card', add: 'Added to your daily reviews', drop: 'Taken out of your reviews' }[what]);
+  toast({ flag: n ? `${FLAGS[n]} flag` : 'Flag removed', bury: v?.bury ? 'Hidden until tomorrow' : 'Shown again', susp: v?.susp ? 'Suspended. Find it under Search.' : 'Back in the reviews', plan: v && `Comes back on ${when(v.due || 0)}`, forget: 'Starts over as a new card', add: 'Added to your daily reviews', later: 'Saved for later. Find it on Today.', drop: 'Taken out of your reviews' }[what]);
   await done;
 }
 function cardInfo(g) {
@@ -167,11 +169,16 @@ const dateOf = d => new Date(d * 86400000), longDate = d => dateOf(d).toLocaleDa
 function activity() {       // day -> answers in the reviews and questions solved
   const a = new Map(), add = t => { const d = dayOf(t); a.set(d, (a.get(d) || 0) + 1); }; log.forEach(x => add(x[0])); states.forEach(s => { if (s.done) add(s.done); }); return a;
 }
+function streak(a, today = today_()) {       // days in a row now and at best; with 'forgive' one missed day in any 7 is passed over
+  let run = 0, longest = 0, before = -99, missed = -99; const free = d => set.forgive && d - missed >= 7;
+  for (const d of [...a.keys()].sort((x, y) => x - y)) { if (d > today) break; if (d === before + 1) run++; else if (d === before + 2 && free(d - 1)) { missed = d - 1; run++; } else { run = 1; missed = -99; } longest = Math.max(longest, run); before = d; }
+  return { longest, now: before >= today - 1 || before === today - 2 && free(today - 1) ? run : 0 };
+}
 function heatmap() {
   const today = today_(), a = activity(), next = new Map(), end = today + 91 + heatPage * 364, first = end - 370 + (8 - dateOf(end - 370).getUTCDay()) % 7, short = d => dateOf(d).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short', year: 'numeric' }), name = `${short(first)} – ${short(end)}`;       // starts on a Monday
   states.forEach((s, g) => { if (inReviews(s) && cards.has(g) && !s.susp && s.step === -1) { const d = Math.max(today + 1, s.due); if (s.due > today) next.set(d, (next.get(d) || 0) + 1); } });
-  const days = [...a.keys()].sort((x, y) => x - y), mean = days.length ? [...a.values()].reduce((x, y) => x + y, 0) / days.length : 1, level = n => n < mean * .5 ? 1 : n < mean ? 2 : n < mean * 1.6 ? 3 : 4; let run = 0, longest = 0, before = -9;
-  for (const d of days) { run = d === before + 1 ? run + 1 : 1; longest = Math.max(longest, run); before = d; } const now = before >= today - 1 ? run : 0, since = days.length ? today - days[0] + 1 : 1;
+  const days = [...a.keys()].sort((x, y) => x - y), mean = days.length ? [...a.values()].reduce((x, y) => x + y, 0) / days.length : 1, level = n => n < mean * .5 ? 1 : n < mean ? 2 : n < mean * 1.6 ? 3 : 4;
+  const { now, longest } = streak(a, today), since = days.length ? today - days[0] + 1 : 1;
   const cells = Array.from({ length: end - first + 1 }, (_, i) => { const d = first + i, n = a.get(d) || 0, f = next.get(d) || 0; return `<i data-day="${d}" data-n="${d > today ? f : n}" class="${d > today ? f ? 'f' + Math.min(4, Math.ceil(f / 10)) : '' : n ? 'h' + level(n) : ''}${d === today ? ' now' : ''}"></i>`; }).join('');
   const months = Array.from({ length: end - first + 1 }, (_, i) => first + i).filter(d => dateOf(d).getUTCDate() === 1).map(d => `<span style="grid-column:${Math.floor((d - first) / 7) + 1}">${dateOf(d).toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short' })}</span>`).join(''), total = days.filter(d => d >= first && d <= end).reduce((x, d) => x + a.get(d), 0);
   return `<section class="heat"><div class="heat-top"><button class="plain" data-do="year" data-n="-1" aria-label="Earlier">‹</button><b class="num">${name}</b><button class="plain" data-do="year" data-n="1" aria-label="Later" ${heatPage >= 0 ? 'disabled' : ''}>›</button><span class="legend" aria-hidden="true">less <i></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> more</span></div>
@@ -228,16 +235,17 @@ function roundsOverview() {
 // ---------- daily reminder (Android app) ----------
 function remindBox() {
   if (!native?.remind) return native ? '' : '<p class="soft">A daily reminder is possible in the Android app.</p>'; const t = native.remindAt(), off = t && !native.remindAllowed();
-  return `<div id="remind"><h2>Daily reminder</h2><div class="list sets"><div class="set"><label for="r-on">Remind me when cards are waiting</label><input type="checkbox" role="switch" id="r-on" data-remind ${t ? 'checked' : ''}></div>${t ? `<div class="set"><label for="r-at">Time</label><input type="time" id="r-at" data-remind value="${t}" required></div>` : ''}</div>${off ? '<p class="note">Notifications are off for Revise, so nothing can be shown.</p><button class="wide go" data-do="remindAllow">Allow notifications</button>' : ''}<p class="soft">Only on this device. It can come some minutes late to save battery, and it stays silent when nothing is due.</p></div>`;
+  return `<div id="remind"><h2>Daily reminder</h2><div class="list sets"><div class="set"><label for="r-on">Remind me when cards are waiting</label><input type="checkbox" role="switch" id="r-on" data-remind ${t ? 'checked' : ''}></div>${t ? `<div class="set"><label for="r-at">Time</label><input type="time" id="r-at" data-remind value="${t}" required></div>` : ''}</div>${off ? '<p class="note">Notifications are off for Revise, so nothing can be shown.</p><button class="wide go" data-do="remindAllow">Allow notifications</button>' : ''}<p class="soft">Only on this device. It can come some minutes late to save battery, and it stays silent when nothing is due. Press <b>Answer here</b> on it to do short repeats without opening the app.</p>${t && !off && native.remindNow ? '<button class="wide" data-do="remindNow">Show it now</button>' : ''}</div>`;
 }
 function nativeRemind() { const b = document.getElementById('remind'); if (b) b.outerHTML = remindBox(); }       // also called by the app after Android's question
+ACTIONS.remindNow = () => { nativeWidget(); native.remindNow(); if (!due().n) toast('Nothing is due, so it stays silent.'); };
 ACTIONS.remindAllow = () => native.remindAllow();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) nativeRemind(); });
 $app.addEventListener('change', e => { if (!('remind' in (e.target.dataset || {}))) return; native.remind(document.getElementById('r-on').checked ? document.getElementById('r-at')?.value || '20:00' : ''); nativeRemind(); });
 function custom() {
   const subj = [...new Set([...states].filter(([g, s]) => inReviews(s) && cards.has(g)).map(x => subjectOf(x[0])))].sort(), q = due();
   return up('#/', 'Today') + title('Custom study') + `<section class="step"><h2>More new cards today</h2><p class="soft">${plural(q.fresh.length - q.left, 'missed card')} waiting beyond today’s limit.</p><div class="inline"><label>How many <input type="number" id="c-more" value="10" min="1" max="999" inputmode="numeric"></label><button data-do="moreNew">Add to today</button></div></section>` +
-    `<section class="step"><h2>Catch up after missed days</h2><p class="soft">${q.late ? plural(q.late, 'card') + ' overdue.' : 'Nothing is overdue now.'} Spread them over several days.</p><a class="btn wide" href="#/catch">Catch-up plan</a></section>` + Object.entries(PLANS).map(([k, [n, text, kind]]) => `<section class="step"><h2>${n}</h2><p class="soft">${text}</p><div class="inline">${kind === 'days' ? `<label>Days <input type="number" id="c-${k}" value="${k === 'ahead' ? 2 : 1}" min="1" max="365" inputmode="numeric"></label>` : kind === 'subject' ? `<label>Subject <select id="c-${k}">${subj.map(s => `<option>${esc(s)}</option>`).join('')}</select></label>` : '<span></span>'}<button data-do="plan" data-k="${k}">Start</button></div></section>`).join('');
+    `<section class="step"><h2>Catch up after missed days</h2><p class="soft">${q.late ? plural(q.late, 'card') + ' overdue.' : 'Nothing is overdue now.'} Spread them over several days.</p><a class="btn wide" href="#/catch">Catch-up plan</a></section><section class="step"><h2>Duty days</h2><p class="soft">Fewer cards on the days you are on duty, a few more before.</p><a class="btn wide" href="#/duty">Choose my duty days</a></section>` + Object.entries(PLANS).map(([k, [n, text, kind]]) => `<section class="step"><h2>${n}</h2><p class="soft">${text}</p><div class="inline">${kind === 'days' ? `<label>Days <input type="number" id="c-${k}" value="${k === 'ahead' ? 2 : 1}" min="1" max="365" inputmode="numeric"></label>` : kind === 'subject' ? `<label>Subject <select id="c-${k}">${subj.map(s => `<option>${esc(s)}</option>`).join('')}</select></label>` : '<span></span>'}<button data-do="plan" data-k="${k}">Start</button></div></section>`).join('');
 }
 function cram() {
   if (!session) return custom();
@@ -256,21 +264,25 @@ function cramAnswer(n) {
 // ---------- iPhone widget, drawn by the app Scriptable (revise-widget.js) ----------
 let widgetScript = ''; fetch('revise-widget.js').then(r => r.ok ? r.text() : '').then(t => { widgetScript = t; }, () => {});      // ready before the tap: Safari copies only at once
 const lineOf = h => new DOMParser().parseFromString(h.replace(/<(br|\/div|\/p|\/li|\/tr|\/td)\b/gi, ' $&'), 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+function shortCard(g) {       // [question, answer] as plain text, or null if it has a picture or is too long for a small space
+  const [f, b] = edited(g, cards.get(g)[0], cards.get(g)[1]); if (/<img/i.test(f + b)) return null;
+  const x = [lineOf(f), lineOf(b.slice(0, b.length - source(b).length))]; return x[0] && x[1] && x[0].length <= 220 && x[1].length <= 260 ? x : null;
+}
 function widgetCards() {       // up to 30 short cards without pictures, the waiting ones first
   const q = due(), rest = [...states].filter(([g, s]) => inReviews(s) && !s.susp && cards.has(g)).map(([g]) => g), out = [];
   for (const g of new Set([...[...q.reviews, ...q.fresh].sort(), ...rest.sort()])) {
-    const [f, b] = edited(g, cards.get(g)[0], cards.get(g)[1]); if (/<img/i.test(f + b)) continue;
-    const pair = [lineOf(f), lineOf(b.slice(0, b.length - source(b).length))]; if (pair[0] && pair[1] && pair[0].length <= 220 && pair[1].length <= 260 && out.push(pair) === 30) break;
+    const pair = shortCard(g); if (pair && out.push(pair) === 30) break;
   }
   return out;
 }
 function widgetData() {
-  const t = today_(), q = due(), a = activity(), coming = Array(61).fill(0); coming[0] = q.repeat;
-  states.forEach((s, g) => { if (inReviews(s) && cards.has(g) && !s.susp && s.step === -1 && s.due > t && s.due <= t + 60) coming[s.due - t]++; });
+  const t = today_(), q = due(), a = activity(), coming = Array(61).fill(0), early = new Set(q.early ? q.reviews.slice(-q.early) : []), duty = dutyDays(); coming[0] = q.repeat;
+  states.forEach((s, g) => { if (inReviews(s) && cards.has(g) && !s.susp && s.step === -1 && s.due > t && s.due <= t + 60 && !early.has(g)) coming[s.due - t]++; });
   const plan = catching(), rest = q.reviews.length - q.repeat; for (let i = 1; plan && i < plan.left; i++) coming[i] += Math.ceil(rest / (plan.left - 1));       // the widget and the reminder know the plan too
-  let run = 0; for (let d = a.has(t) ? t : t - 1; a.has(d); d--) run++;
+  for (let i = 1; i < 60; i++) if (duty.has(t + i)) { const n = Math.ceil(coming[i] * dutyPart()); coming[i + 1] += coming[i] - n; coming[i] = n; }
+  const runs = [0, 1, 2, 3].map(i => streak(a, t + i).now), run = runs[0];       // the widget also knows how long the streak lives if the app stays closed
   const css = getComputedStyle(document.documentElement);
-  return { v: 1, day: t, start: set.dayStart, left: q.left, fresh: q.fresh.length - q.left, perDay: q.pause ? 0 : set.newDay, learn: q.soon.length + q.wait.length, run, due: coming, done: Array.from({ length: 84 }, (_, i) => a.get(t - 83 + i) || 0), q: [...packs.values()].map(allQuestions).reduce(([n, all], l) => [n + solved(l), all + l.length], [0, 0]), c: ['card', 'ink', 'soft', 'go'].map(k => css.getPropertyValue('--' + k).trim()) };
+  return { v: 1, day: t, start: set.dayStart, left: q.left, fresh: q.fresh.length - q.left, perDay: q.pause ? 0 : set.newDay, off: [...duty], learn: q.soon.length + q.wait.length, run, runs, due: coming, done: Array.from({ length: 84 }, (_, i) => a.get(t - 83 + i) || 0), q: [...packs.values()].map(allQuestions).reduce(([n, all], l) => [n + solved(l), all + l.length], [0, 0]), c: ['card', 'ink', 'soft', 'go'].map(k => css.getPropertyValue('--' + k).trim()) };
 }
 const widgetLink = text => `<a class="btn wide" data-widget href="scriptable:///run/Revise?data=${encodeURIComponent(JSON.stringify(widgetData()))}">${text}</a>`;
 $app.addEventListener('click', e => { if (e.target.closest('[data-widget]')) save('meta', meta, 'widget', Date.now()); });
@@ -314,15 +326,15 @@ function studySettings() {
 function setting(k) {
   const s = SETTINGS[k], v = set[k], id = `id="s-${k}" data-set="${k}"`, help = s.h ? `<small id="h-${k}">${s.h}</small>` : '', by = s.h ? `aria-describedby="h-${k}"` : '';
   const box = { on: () => `<input type="checkbox" role="switch" ${id} ${by} ${v ? 'checked' : ''}>`, num: () => `<span class="unit"><input type="number" inputmode="numeric" ${id} ${by} value="${v}" min="${s.min}" max="${s.max}">${s.u || ''}</span>`,
-    pick: () => `<select ${id} ${by}>${Object.entries(s.o).map(([o, t]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`, slide: () => `<output class="num" for="s-${k}">${v}${s.u}</output><input type="range" ${id} ${by} value="${v}" min="${s.min}" max="${s.max}" step="${s.step}">`,
+    pick: () => `<select ${id} ${by}>${Object.entries(s.o).map(([o, t]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`, slide: () => `<output class="num" for="s-${k}">${v}${s.u}</output><input type="range" ${id} ${by} value="${v}" min="${s.min}" max="${s.max}" step="${s.step}" ${k === 'size' && set.sizeLock ? 'disabled' : ''}>`,
     text: () => `<input type="text" ${id} ${by} value="${esc(v)}" maxlength="${s.most}" autocomplete="off">`, steps: () => `<input type="text" ${id} ${by} value="${esc(v)}" autocapitalize="off" autocomplete="off">`, weights: () => `<textarea rows="3" ${id} ${by} placeholder="Standard values">${esc(v)}</textarea>` }[s.t]();
   return `<div class="set t-${s.t}"><label for="s-${k}">${s.n}</label>${box}${help}</div>`;
 }
 function settingsPage(panel) {
   if (!Object.hasOwn(PANELS, panel)) return (packs.size ? '' : up('#/', 'Start')) + title('Settings') + `<div class="list">${Object.entries(PANELS).filter(([k]) => !FX[k] || k === theme).map(([k, [n, text]]) => `<a class="row" href="#/set/${k}"><b>${n}</b><span class="count" aria-hidden="true">›</span><small>${text}</small></a>`).join('')}</div><h2>Sync</h2><a class="btn wide" href="#/sync">${link ? 'Sync is on' : 'Sync between my devices'}</a>${native ? `<a class="btn wide" href="#/anki">${meta.has('anki') ? 'Anki is connected' : 'Connect Anki on my laptop'}</a>` : ''}${canUpdate ? '<h2>App</h2><a class="btn wide" href="#/update">App updates</a>' : ''}${native ? '<h2>Widgets</h2><a class="btn wide" href="#/widget">Widgets for the home screen</a>' : '<h2>iPhone widget</h2><a class="btn wide" href="#/widget">Show my cards on the home screen</a>'}<h2>Help</h2>${helpLink()}<a class="btn wide" href="#/feedback">Report a bug or suggest a change</a><h2>Reset</h2><button class="wide" data-do="resetSettings">Put all settings back to standard</button>`;
-  const at = meta.get('backup'), items = Object.keys(SETTINGS).filter(k => SETTINGS[k].p === panel).map(setting).join('');
+  const at = meta.get('backup'), items = Object.keys(SETTINGS).filter(k => SETTINGS[k].p === panel && !(native && k === 'autoBackup')).map(setting).join('');
   return up('#/set', 'Settings') + title(PANELS[panel][0]) + (panel === 'look' ? '<h2>Theme</h2>' + looks() + '<h2>Display</h2>' : '') +
-    (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>${packs.size ? `<h2>All cards in one file</h2><p class="soft">All ${plural(packs.size, 'subject')} with pictures and your own cards, without your progress. Load it on another device with the button above.</p><button class="wide" data-do="exportAll">Export all cards</button>` : ''}` : '') + `<div class="list sets">${items}</div>` + (panel === 'reviews' ? remindBox() : panel === 'look' ? iconBox() + fontBox() : panel === 'sound' ? soundList() : panel === 'spacing' ? `<p class="soft">The dates come from FSRS-6, the same system as in Anki, with the same rules.${meta.get('anki')?.conf ? ` These values are the ones from your Anki, taken over on ${new Date(meta.get('anki').confAt).toLocaleDateString()}. If you change them in Anki, they change here too.` : ''}</p>` : '') +
+    (panel === 'data' ? `${loadBtn('Load card files or a backup')}<a class="btn wide" href="#/new">Add a card of my own</a><h2>Backup</h2><p class="soft">Your progress, own cards and settings are only on this device. Last backup: ${at ? new Date(at).toLocaleDateString() : 'never'}.</p><button class="wide go" data-do="backup">Save a backup</button>${weeklyList()}${packs.size ? `<h2>All cards in one file</h2><p class="soft">All ${plural(packs.size, 'subject')} with pictures and your own cards, without your progress. Load it on another device with the button above.</p><button class="wide" data-do="exportAll">Export all cards</button>` : ''}` : '') + `<div class="list sets">${items}</div>` + (panel === 'reviews' ? remindBox() : panel === 'look' ? iconBox() + fontBox() : panel === 'sound' ? soundList() : panel === 'spacing' ? `<p class="soft">The dates come from FSRS-6, the same system as in Anki, with the same rules.${meta.get('anki')?.conf ? ` These values are the ones from your Anki, taken over on ${new Date(meta.get('anki').confAt).toLocaleDateString()}. If you change them in Anki, they change here too.` : ''}</p>` : '') +
     (panel === 'data' ? `<h2>Delete cards</h2>${gone.size ? `<p class="soft">${plural(gone.size, 'card')} deleted. <button class="plain" data-do="restoreAll">Restore them all</button></p>` : ''}${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<div class="set"><span>${esc(s)}</span><span class="two-btn"><a class="btn" href="#/del/${key(s)}" aria-label="Delete parts of ${esc(s)}">Parts</a><button data-do="dropSubject" data-s="${esc(s)}" aria-label="Delete all of ${esc(s)}">All</button></span></div>`).join('')}</div><p class="soft"><b>Parts</b> deletes chapters, pictures or lookalikes, and you can restore them. <b>All</b> removes the whole subject and frees its space. Your progress in it returns when you load its file again.</p>` : '<p class="soft">None yet.</p>'}<h2>Start a part again</h2>${packs.size ? `<div class="list">${[...packs.keys()].sort().map(s => `<a class="row" href="#/reset/${key(s)}"><b>${esc(s)}</b><span class="count" aria-hidden="true">›</span></a>`).join('')}</div>` : '<p class="soft">None yet.</p>'}<h2>Start from zero</h2><button class="wide" data-do="resetProgress">Delete all my progress</button>` : '');
 }
 
@@ -451,7 +463,7 @@ $app.addEventListener('change', e => {
   const s = SETTINGS[k], x = e.target, v = goodSetting(k, s.t === 'on' ? x.checked : s.t === 'num' || s.t === 'slide' ? (x.value.trim() === '' ? NaN : +x.value) : x.value.trim());
   x.setAttribute('aria-invalid', v === undefined);
   if (v === undefined) return toast(s.t === 'steps' ? 'Write waits like 1m 10m or 1d.' : s.t === 'weights' ? 'These are not FSRS parameters. Paste all 21 numbers, or leave it empty.' : `Please write a whole number from ${s.min} to ${s.max}.`);
-  set[k] = v; applySettings(); studySettings(); if (k === 'buddy' || k === 'confetti' || FX[s.p]) { const y = scrollY; render(); scrollTo(0, y); }
+  set[k] = v; applySettings(); studySettings(); if (k === 'buddy' || k === 'confetti' || k === 'sizeLock' || k === 'autoBackup' || FX[s.p]) { const y = scrollY; render(); scrollTo(0, y); }
 });
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) studyExtras(document.body.classList.contains('study')); });

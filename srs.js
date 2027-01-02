@@ -55,7 +55,7 @@ function notBefore(ivl, before) { const n = Math.round(ivl); return n > before ?
 
 // State after answering g (1 Again, 2 Hard, 3 Good, 4 Easy).
 function answer(st, g, now, r) {
-  const today = dayOf(now), days = Math.max(0, today - st.last), [s, d] = memory(st.s, st.d, g, days), { bury, susp, ...keep } = st;
+  const today = dayOf(now), days = Math.max(0, today - st.last), [s, d] = memory(st.s, st.d, g, days), { bury, susp, later, ...keep } = st;
   const out = { ...keep, first: st.first ?? today, last: today, s, d, step: -1, re: st.re || 0, lapses: st.lapses || 0 };
   const learning = st.step === undefined || st.step >= 0, steps = st.re ? cfg.resteps : cfg.steps, step = learning ? Math.min(st.step || 0, steps.length - 1) : 0;
   const wait = (n, minutes) => ({ ...out, step: n, due: now + minutes * MIN });

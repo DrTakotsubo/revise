@@ -30,7 +30,7 @@ async function ankiCards(ids) {       // full card states, in pieces
 let TOP = '';       // name of the main deck, sent along with the list of cards
 const wrongDeck = k => `${TOP}::2 Fact Cards::${k === 'p' ? 'Image cards' : 'Lookalikes'}`;
 function kindsOf() { const k = new Map(); whole.forEach(p => { p.chapters.forEach(c => c.q.forEach(q => k.set(q[0], 'q'))); Object.keys(p.facts).forEach(g => k.set(g, 'f')); p.looks.forEach(q => k.set(q[0], 'l')); allPics(p).forEach(q => k.set(q[0], 'p')); }); return k; }
-const reviseSig = s => { if (!s) return ''; const { m, bury, ...x } = s; return Object.keys(x).length ? text({ ...x, on: x.on === undefined ? undefined : 1, done: x.done === undefined ? undefined : 1, s: x.s && +x.s.toFixed(2), d: x.d && +x.d.toFixed(2) }) : ''; };
+const reviseSig = s => { if (!s) return ''; const { m, bury, later, ...x } = s; return Object.keys(x).length ? text({ ...x, on: x.on === undefined ? undefined : 1, done: x.done === undefined ? undefined : 1, s: x.s && +x.s.toFixed(2), d: x.d && +x.d.toFixed(2) }) : ''; };
 const ankiSig = c => c.solved ? 'solved' : [c.scheduling.type, c.scheduling.queue === 'suspended' ? 1 : 0, c.scheduling.due.day ?? c.scheduling.due.at ?? '', c.scheduling.lapses, c.flags, c.scheduling.repetitions].join();
 
 function fromAnki(c, k, seen, today, old) {       // an Anki card as a Revise state; seen: its answers
@@ -198,11 +198,11 @@ function phoneBack() {
   const d = document.querySelector('dialog[open]'), up_ = $app.querySelector('[data-back], a.btn.plain[href^="#/"]'); if (d) { d.close(); return 1; } if (up_) { up_.click(); return 1; } if (route().page) { location.hash = '#/'; return 1; } return 0;
 }
 // Android widget: the app keeps the numbers of the last visit
-const nativeWidget = () => native.widget(JSON.stringify({ ...widgetData(), cards: widgetCards() }));
+const nativeWidget = () => native.widget(JSON.stringify({ ...widgetData(), cards: widgetCards(), ask: askCards() }));
 let widgetLater; function phoneWidget() { clearTimeout(widgetLater); widgetLater = setTimeout(() => { if (db) nativeWidget(); }, 400); }
 if (native) { window.addEventListener('hashchange', phoneWidget); document.addEventListener('visibilitychange', () => { if (document.hidden && db) nativeWidget(); }); }
 
-openDb().then(() => { if (meta.has('font:own')) useFont(meta.get('font:own')).catch(() => {}); if (!meta.has('setV')) save('meta', meta, 'setV', nowSet()); render(); opened_(); sync(); if (native) { phoneWidget(); ankiSync(); updateCheck(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; }).finally(splashOff);
+openDb().then(() => { if (meta.has('font:own')) useFont(meta.get('font:own')).catch(() => {}); if (!meta.has('setV')) save('meta', meta, 'setV', nowSet()); render(); opened_(); sync(); weekly(); if (native) { nativeAnswers().finally(phoneWidget); ankiSync(); updateCheck(); } }, e => { $app.textContent = 'This browser does not let the app store cards. Private browsing may be on. ' + e; }).finally(splashOff);
 // the logo stays at least a second, then fades into the page
 function splashOff() { const s = document.getElementById('splash'); setTimeout(() => { s.classList.add('out'); setTimeout(() => s.remove(), 500); }, Math.max(350, 1000 - performance.now())); }
 if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { updated = true; });
