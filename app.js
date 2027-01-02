@@ -334,7 +334,7 @@ const confetti = () => !set.confetti ? '' : `<div class="confetti" aria-hidden="
 // ---------- pages ----------
 const ICONS = { today: '<path d="M4 5h16v15H4zM4 10h16M9 3v4M15 3v4"/>', subjects: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', progress: '<path d="M5 20V11M12 20V4M19 20v-6"/>', settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"/>' };
 const TABS = [['', 'Today', 'today'], ['subjects', 'Subjects', 'subjects'], ['find', 'Search', 'search'], ['progress', 'Progress', 'progress'], ['set', 'Settings', 'settings']];
-const tabs = page => TABS.map(([to, name, icon]) => `<a href="#/${to}" ${to === page ? 'aria-current="page"' : ''}>${slotImg('tab:' + icon, 'tabpic') || `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`}${name}</a>`).join('');
+const tabs = page => TABS.map(([to, name, icon]) => `<a href="#/${to}" ${to === page ? 'aria-current="page"' : ''} aria-label="${name}" title="${name}">${slotImg('tab:' + icon, 'tabpic') || `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`}</a>`).join('');
 const bar = inner => `<div class="bar"><div>${inner}</div></div>`;
 const loadBtn = (text, cls = '') => `<button class="wide ${cls}" data-do="file">${text}</button>`;
 const meter = (a, n, cls = '') => `<progress class="${cls}" max="${n}" value="${a}" aria-hidden="true"></progress>`;

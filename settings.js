@@ -18,7 +18,7 @@ const SETTINGS = {
   mode: { p: 'look', t: 'pick', d: 'auto', o: { auto: 'Same as my device', light: 'Always light', dark: 'Always dark' }, n: 'Light or dark' },
   size: { p: 'look', t: 'slide', d: 100, min: 80, max: 150, step: 5, u: '%', n: 'Text size' },
   sizeLock: { p: 'look', t: 'on', d: false, n: 'Lock the text size', h: 'The slider above stays still, so a stray touch cannot change it.' },
-  glass: { p: 'look', t: 'on', d: true, n: 'Etched glass', h: 'Boxes and the dock are slightly see-through, with a fine grain and a tint of your theme.' },
+  glass: { p: 'look', t: 'on', d: true, n: 'Etched glass', h: 'Boxes and the dock are smooth and slightly see-through, with a thin soft border and the colours of your theme behind them. Off: each theme keeps its own solid boxes and edges.' },
   face: { p: 'look', t: 'pick', d: 'theme', o: { theme: 'From the theme', plain: 'Plain', round: 'Rounded', serif: 'Serif', narrow: 'Narrow', mono: 'Typewriter', hand: 'Handwriting', own: 'My own font file' }, n: 'Letters in the whole app', h: 'These are fonts of your device, so they can look different on another one.' },
   font: { p: 'look', t: 'pick', d: 'theme', o: { theme: 'Same as the app', plain: 'Plain', serif: 'Serif', round: 'Rounded' }, n: 'Letters on the cards' },
   center: { p: 'look', t: 'on', d: false, n: 'Centre the question' },
