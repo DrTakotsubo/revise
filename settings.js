@@ -1,5 +1,8 @@
 'use strict';
 const native = window.ReviseApp;       // inside the Android app: what the phone can do for the pages (android/…/Main.java)
+// The Android app draws behind the clock and the gesture bar and says how high they are, in CSS pixels. Called again when they change.
+function nativeInsets(top, bottom) { const s = document.documentElement.style; s.setProperty('--sat', top + 'px'); s.setProperty('--sab', bottom + 'px'); }
+if (native?.insets) nativeInsets(...native.insets().split(',').map(Number));
 // Every setting once: its panel, kind, default and limits. The panels, the saved values and a loaded backup all use this list.
 // The app icon belongs to this device and is not shared. The logo at the start and the browser tab show it too.
 const ICON_NAMES = { clay: 'Clay', night: 'Night', forest: 'Forest', rose: 'Rose', ink: 'Ink', pulse: 'Pulse', web: 'Web', core: 'Core', quest: 'Quest', street: 'Street', wall: 'Wall' };
@@ -93,6 +96,20 @@ const cleanSettings = x => Object.fromEntries(Object.entries(SETTINGS).map(([k, 
 let set; try { set = cleanSettings(JSON.parse(localStorage.settings || '{}')); if (!localStorage.swipes) { set.swipe = true; localStorage.swipes = 1; }       // on once for everyone, now that the card follows the finger
   } catch { set = cleanSettings(); }
 
+// The blurred colours behind the glass, painted once as a small picture: three soft spots (--c1 to --c3 in style.css) on the ground colour. CSS gradients showed bands on dark screens and were heavy for the graphics.
+let groundIs = '';
+function paintGround() {
+  const root = document.documentElement; if (!set.glass) return; const one = document.createElement('canvas').getContext('2d', { willReadFrequently: true }), probe = document.createElement('i'); document.body.append(probe);
+  const rgb = k => { probe.style.background = `var(${k})`; one.clearRect(0, 0, 1, 1); one.fillStyle = getComputedStyle(probe).backgroundColor; one.fillRect(0, 0, 1, 1); return [...one.getImageData(0, 0, 1, 1).data]; }, bg = rgb('--bg'), spots = ['--c1', '--c2', '--c3'].map(rgb).map(c => c[3] ? c : bg); probe.remove();
+  const z = 460 / Math.max(innerWidth, innerHeight), w = Math.max(1, Math.round(innerWidth * z)), h = Math.max(1, Math.round(innerHeight * z)), now = [w, bg, ...spots].join(); if (now === groundIs) return; groundIs = now;
+  const at = [[-.04 * w, -.04 * h, 331, 285], [1.08 * w, .46 * h, 294, 276], [.02 * w, 1.06 * h, 331, 285]], c = document.createElement('canvas'), x = c.getContext('2d'), d = x.createImageData(c.width = w, c.height = h), p = d.data;
+  for (let j = 0, n = 0; j < h; j++) for (let i = 0; i < w; i++, n += 4) {
+    let [r, g, b] = bg; for (let k = 0; k < 3; k++) { const [u, v, rx, ry] = at[k], t = 1 - Math.hypot((i - u) / rx, (j - v) / ry); if (t <= 0) continue; const a = t * t * (3 - 2 * t), s = spots[k]; r += (s[0] - r) * a; g += (s[1] - g) * a; b += (s[2] - b) * a; }
+    const e = Math.random(); p[n] = r + e; p[n + 1] = g + e; p[n + 2] = b + e; p[n + 3] = 255;       // rounding up or down by chance hides the steps
+  }
+  x.putImageData(d, 0, 0); root.style.setProperty('--ground', `url(${c.toDataURL()})`);
+}
+addEventListener('resize', () => { if (+groundIs.split(',')[0] !== Math.round(innerWidth * 460 / Math.max(innerWidth, innerHeight)) && !document.activeElement?.matches('input, textarea, [contenteditable]')) paintGround(); });
 const isDark = () => set.mode === 'dark' || set.mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches;
 function applySettings() {
   try { localStorage.settings = JSON.stringify(set); } catch { }
@@ -100,6 +117,6 @@ function applySettings() {
   const h = document.documentElement; h.style.fontSize = set.size + '%'; h.dataset.mode = isDark() ? 'dark' : 'light'; h.dataset.font = set.font; h.dataset.face = set.face; for (const k of ['Bars', 'Menu']) h.toggleAttribute('data-' + k.toLowerCase(), !!fx(k)); h.dataset.palette = set.palette;
   for (const k of ['center', 'buddy', 'motion', 'glass']) h.toggleAttribute('data-' + k, set[k]);
   document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = getComputedStyle(h).getPropertyValue('--bg').trim(); });
-  native?.colors(getComputedStyle(h).getPropertyValue('--bg').trim(), isDark());
+  paintGround(); native?.colors(getComputedStyle(h).getPropertyValue('--bg').trim(), isDark());
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applySettings);
